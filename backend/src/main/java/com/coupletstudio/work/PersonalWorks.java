@@ -1,49 +1,70 @@
 package com.coupletstudio.work;
 
 import com.coupletstudio.persistence.GeneratedId;
+import com.coupletstudio.review.TextReview;
+import com.coupletstudio.template.TemplateCatalog;
 import com.coupletstudio.web.ApiException;
 import com.coupletstudio.web.Cursors;
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.validation.constraints.NotBlank;
 import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 处理作者范围内的草稿读取、保存和版本冲突。 */
 @Service
 public class PersonalWorks {
     private static final Set<String> STANDARDS = Set.of("PINGSHUI", "ZHONGHUA_NEW");
     private final DraftMapper drafts;
+    private final TemplateCatalog templates;
+    private final TextReview review;
+    private final Publications publications;
+    private final TransactionTemplate transactions;
 
-    public PersonalWorks(DraftMapper drafts) { this.drafts = drafts; }
-
-    @Transactional
-    public View create(long author, WorkInput input) {
-        validate(input);
-        var work = new GeneratedId();
-        drafts.createWork(author, work);
-        saveRevision(work.getId(), BigInteger.ONE, input, null);
-        return get(author, work.getId());
+    public PersonalWorks(DraftMapper drafts, TemplateCatalog templates, TextReview review,
+                         Publications publications, TransactionTemplate transactions) {
+        this.drafts = drafts;
+        this.templates = templates;
+        this.review = review;
+        this.publications = publications;
+        this.transactions = transactions;
     }
 
-    @Transactional
+    public View create(long author, WorkInput input) {
+        validate(input);
+        review.requirePass(author, null, TextReview.Scope.DRAFT, input.reviewFields());
+        return transactions.execute(status -> {
+            Long templateVersion = templates.resolveForSave(input.templateVersionId(), null);
+            var work = new GeneratedId();
+            drafts.createWork(author, work);
+            saveRevision(work.getId(), BigInteger.ONE, input, templateVersion);
+            return get(author, work.getId());
+        });
+    }
+
     public View update(long author, long id, WorkInput input) {
         validate(input);
-        if (input.draftVersion() == null || !input.draftVersion().matches("[1-9][0-9]{0,19}")) {
-            throw invalid("修改作品时需要当前草稿版本号。");
+        var before = drafts.findOwned(author, id).orElseThrow(PersonalWorks::missing);
+        Publications.requireVersion(before, input.draftVersion());
+        if (before.textCheckedAt() == null || !before.input().reviewFields().equals(input.reviewFields())) {
+            review.requirePass(author, id, TextReview.Scope.DRAFT, input.reviewFields());
         }
-        // 先按作者锁定当前稿，再检查提交的版本号，避免并发保存覆盖较新的修订。
-        var current = drafts.lockOwned(author, id).orElseThrow(PersonalWorks::missing);
-        if (!current.revisionNo().toString().equals(input.draftVersion())) {
-            throw new ApiException(HttpStatus.CONFLICT, "DRAFT_VERSION_CONFLICT", "作品已更新，请刷新后重试。");
-        }
-        saveRevision(id, current.revisionNo().add(BigInteger.ONE), input, current.templateVersionId());
-        return get(author, id);
+        return transactions.execute(status -> {
+            var locked = publications.lockOwned(author, id);
+            if (!before.revisionId().equals(locked.draftRevisionId())) throw versionConflict();
+            Long templateVersion = templates.resolveForSave(input.templateVersionId(), before.templateVersionId());
+            BigInteger version = before.revisionNo().add(BigInteger.ONE);
+            long revision = saveRevision(id, version, input, templateVersion);
+            publications.exposeEditedRevision(locked, revision, version);
+            return get(author, id);
+        });
     }
 
     public View get(long author, long id) {
@@ -72,11 +93,12 @@ public class PersonalWorks {
         return new Page(rows.stream().limit(count).map(View::from).toList(), next);
     }
 
-    private void saveRevision(long id, BigInteger version, WorkInput input, Long templateVersion) {
+    private long saveRevision(long id, BigInteger version, WorkInput input, Long templateVersion) {
         // 保存时插入新修订并更新草稿指针，旧修订仍可供历史记录引用。
         var revision = new GeneratedId();
         drafts.createRevision(id, version, input, templateVersion, revision);
         drafts.setRevision(id, revision.getId());
+        return revision.getId();
     }
 
     private static void validate(WorkInput work) {
@@ -95,21 +117,42 @@ public class PersonalWorks {
         return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", detail);
     }
 
-    private static ApiException missing() {
+    static ApiException missing() {
         return new ApiException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "作品不存在或不可访问。");
     }
 
+    static ApiException versionConflict() {
+        return new ApiException(HttpStatus.CONFLICT, "DRAFT_VERSION_CONFLICT", "作品已更新，请刷新后重试。");
+    }
+
     public record WorkInput(@NotBlank String upperLine, @NotBlank String lowerLine, String title, String description,
-                            String theme, @NotBlank String rhymeStandard, String draftVersion) {}
+                            String theme, @NotBlank String rhymeStandard, String draftVersion, JsonNode templateVersionId) {
+        Map<String, String> reviewFields() {
+            return Map.of("upperLine", upperLine, "lowerLine", lowerLine, "title", value(title),
+                    "description", value(description), "theme", value(theme));
+        }
+
+        private static String value(String value) { return value == null ? "" : value; }
+    }
 
     public record View(String id, String upperLine, String lowerLine, String title, String description, String theme,
-                       String rhymeStandard, String draftVersion, Instant createdAt, Instant updatedAt) {
+                       String rhymeStandard, String draftVersion, String templateVersionId, Instant createdAt, Instant updatedAt,
+                       Publication publication) {
         static View from(DraftMapper.Row row) {
+            var latest = row.latestSubmissionId() == null ? null : new SubmissionStatus(row.latestSubmissionId().toString(),
+                    row.submittedRevisionNo().toString(), row.reviewStatus(),
+                    row.reviewedAt() == null ? null : row.reviewedAt().toInstant(ZoneOffset.UTC), null);
+            String publicId = row.publicSubmissionId() == null ? null : row.publicSubmissionId().toString();
             return new View(row.id().toString(), row.upperLine(), row.lowerLine(), row.title(), row.description(), row.theme(),
-                    row.rhymeStandard(), row.revisionNo().toString(), row.createdAt().toInstant(ZoneOffset.UTC),
-                    row.updatedAt().toInstant(ZoneOffset.UTC));
+                    row.rhymeStandard(), row.revisionNo().toString(),
+                    row.templateVersionId() == null ? null : row.templateVersionId().toString(), row.createdAt().toInstant(ZoneOffset.UTC),
+                    row.updatedAt().toInstant(ZoneOffset.UTC),
+                    new Publication(publicId != null, row.publicationRestricted(), row.publishRequested(), publicId, latest));
         }
     }
 
+    public record SubmissionStatus(String submissionId, String draftVersion, String reviewStatus, Instant reviewedAt, String reason) {}
+    public record Publication(boolean visible, boolean publicationRestricted, boolean publishRequested,
+                              String publicSubmissionId, SubmissionStatus latestSubmission) {}
     public record Page(List<View> items, String nextCursor) {}
 }

@@ -9,7 +9,8 @@ const backend = fileURLToPath(new URL('../../backend/', import.meta.url))
 const vite = fileURLToPath(new URL('../node_modules/vite/bin/vite.js', import.meta.url))
 const jar = fileURLToPath(new URL('../../backend/target/couplet-studio-0.1.0-SNAPSHOT.jar', import.meta.url))
 const localTarget = 'http://127.0.0.1:8080'
-const target = loadEnv('development', frontend, 'COUPLET_').COUPLET_API_TARGET || localTarget
+const { COUPLET_LOCAL_API_TARGET, COUPLET_API_TARGET } = loadEnv('development', frontend, 'COUPLET_')
+const target = COUPLET_LOCAL_API_TARGET || COUPLET_API_TARGET || localTarget
 const healthUrl = new URL('/api/v1/health', target)
 
 let backendProcess

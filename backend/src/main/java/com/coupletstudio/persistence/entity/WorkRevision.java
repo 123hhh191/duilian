@@ -15,6 +15,7 @@ public record WorkRevision(
         Long templateVersionId,
         LocalDateTime createdAt,
         String title,
-        String description
+        String description,
+        LocalDateTime textCheckedAt
 ) {
 }

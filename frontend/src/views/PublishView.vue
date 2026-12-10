@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import CoupletArtwork from '../components/CoupletArtwork.vue'
+import PngPreview from '../components/PngPreview.vue'
 import { readDraft, themes, type CoupletDraft } from '../couplets'
-import { api, ApiError } from '../api'
+import { api, apiPng, ApiError } from '../api'
+import { downloadPng, zodiacNames, type TemplateOption } from '../artwork'
 import { createAndWait, creationMessage, type Appreciation, type CoupletType, type Expansion, type GeneratedCouplet } from '../creation'
 import type { RhymeStandard, Work } from '../works'
 
@@ -14,6 +16,7 @@ const draft = ref<CoupletDraft>(blankDraft())
 const savedWork = ref<Work>()
 const workLoading = ref(false)
 const saving = ref(false)
+const publishing = ref(false)
 const topic = ref('')
 const keywords = ref('')
 const rhymeStandard = ref<RhymeStandard>('PINGSHUI')
@@ -28,6 +31,55 @@ const ready = computed(() => !!draft.value.upper.trim() && !!draft.value.lower.t
 const themePickerOpen = ref(false)
 const themeName = computed(() => themes.find(({ id }) => id === draft.value.theme)?.name)
 const message = ref('')
+const templates = ref<TemplateOption[]>([])
+const templateVersionId = ref<string | null>(null)
+const templatesLoading = ref(true)
+const templateError = ref('')
+const preview = ref<InstanceType<typeof PngPreview>>()
+const downloading = ref(false)
+const historical = computed(() => templateVersionId.value === savedWork.value?.templateVersionId
+  && !!templateVersionId.value && !templates.value.some(option => option.templateVersionId === templateVersionId.value))
+const savedLinesMatch = computed(() => draft.value.upper === savedWork.value?.upperLine && draft.value.lower === savedWork.value?.lowerLine)
+const canRender = computed(() => ready.value && !workLoading.value && (!route.query.workId || !!savedWork.value)
+  && (!historical.value || savedLinesMatch.value))
+
+async function loadTemplates() {
+  templatesLoading.value = true
+  templateError.value = ''
+  try {
+    templates.value = (await api<{ items: TemplateOption[] }>('/templates')).items
+  } catch (cause) {
+    templateError.value = cause instanceof Error ? cause.message : '无法读取模板。'
+  } finally {
+    templatesLoading.value = false
+  }
+}
+
+async function renderImage(format: 'preview' | 'png', signal?: AbortSignal) {
+  try {
+    if (historical.value && savedWork.value) return await apiPng('/works/' + savedWork.value.id + '/' + format, 'GET', undefined, signal)
+    return await apiPng('/creation/' + format, 'POST', {
+      upperLine: draft.value.upper, lowerLine: draft.value.lower, templateVersionId: templateVersionId.value,
+    }, signal)
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.code === 'TEMPLATE_VERSION_UNAVAILABLE') await loadTemplates()
+    throw cause
+  }
+}
+
+async function downloadImage() {
+  downloading.value = true
+  message.value = ''
+  try {
+    downloadPng(await renderImage('png'), 'couplet.png')
+  } catch (cause) {
+    message.value = cause instanceof Error ? cause.message : '暂时无法下载图片。'
+  } finally {
+    downloading.value = false
+  }
+}
+
+onMounted(loadTemplates)
 
 const fields = {
   title: { label: '作品标题', placeholder: '给这副对联取个名字', limit: 20, rows: 1 },
@@ -78,22 +130,52 @@ function applyEdit() {
 }
 
 async function saveDraft() {
-  if (!ready.value || workLoading.value) return
+  if (!ready.value || saving.value || workLoading.value) return
   saving.value = true
   try {
     const previous = savedWork.value
     const saved = await api<Work>(previous ? '/works/' + previous.id : '/works', previous ? 'PUT' : 'POST', {
       upperLine: draft.value.upper, lowerLine: draft.value.lower, title: draft.value.title || null,
       description: draft.value.description || null, theme: topic.value || null, rhymeStandard: rhymeStandard.value,
+      templateVersionId: templateVersionId.value,
       ...(previous ? { draftVersion: previous.draftVersion } : {}),
     })
     savedWork.value = saved
     if (!previous) await router.replace({ query: { workId: saved.id } })
-    message.value = '已保存到我的作品。'
+    message.value = saved.publication.visible ? '修改已通过审核并更新到广场。' : '已保存到我的作品。'
+    return saved
   } catch (cause) {
+    if (cause instanceof ApiError && cause.code === 'TEMPLATE_VERSION_UNAVAILABLE') await loadTemplates()
     message.value = cause instanceof Error ? cause.message : '保存失败，请稍后重试。'
   } finally {
     saving.value = false
+  }
+}
+
+async function changePublication(withdraw: boolean) {
+  const current = savedWork.value
+  if (publishing.value || saving.value || workLoading.value || (withdraw && !current)) return
+  publishing.value = true
+  message.value = ''
+  try {
+    const same = current && current.upperLine === draft.value.upper && current.lowerLine === draft.value.lower
+      && (current.title || '') === draft.value.title && (current.description || '') === draft.value.description
+      && (current.theme || '') === topic.value && current.rhymeStandard === rhymeStandard.value
+      && current.templateVersionId === templateVersionId.value
+    const target = withdraw || same ? current : await saveDraft()
+    if (!target) return
+    const path = '/works/' + target.id
+    if (withdraw) {
+      await api(path + '/publication', 'DELETE')
+    } else {
+      await api(path + '/publish', 'POST', { draftVersion: target.draftVersion })
+    }
+    savedWork.value = await api<Work>(path)
+    message.value = withdraw ? '已从广场撤回，草稿已保留。' : '作品已通过审核并发布到广场。'
+  } catch (cause) {
+    message.value = cause instanceof Error ? cause.message : '发布操作失败，请稍后重试。'
+  } finally {
+    publishing.value = false
   }
 }
 
@@ -101,12 +183,14 @@ watch(() => route.query.workId, async (id, previous, onCleanup) => {
   if (id === savedWork.value?.id) return
   closeAi()
   aiDialog.value?.close()
+  preview.value?.close()
   keywordRequest?.abort()
   keywordRequest = undefined
   keywordLoading.value = false
   generated.value = []
   keywordError.value = ''
   savedWork.value = undefined
+  templateVersionId.value = null
   draft.value = blankDraft()
   message.value = ''
   topic.value = ''
@@ -120,6 +204,7 @@ watch(() => route.query.workId, async (id, previous, onCleanup) => {
     const work = await api<Work>('/works/' + encodeURIComponent(id))
     if (!active) return
     savedWork.value = work
+    templateVersionId.value = work.templateVersionId
     draft.value = { ...blankDraft(), title: work.title || '', description: work.description || '', upper: work.upperLine, lower: work.lowerLine }
     topic.value = work.theme || ''
     rhymeStandard.value = work.rhymeStandard
@@ -258,9 +343,9 @@ onUnmounted(() => { closeAi(); keywordRequest?.abort() })
 
     <section class="publish-stage panel" aria-labelledby="preview-title">
       <div class="publish-stage-heading">
-        <h2 id="preview-title">作品预览</h2>
+        <h2 id="preview-title">对联编辑</h2>
         <button type="button" class="secondary-button" :aria-expanded="themePickerOpen" aria-controls="theme-picker"
-          @click="themePickerOpen = !themePickerOpen">{{ themePickerOpen ? '收起主题' : '切换主题' }} · {{ themeName }}</button>
+          @click="themePickerOpen = !themePickerOpen">{{ themePickerOpen ? '收起编辑底色' : '切换编辑底色' }} · {{ themeName }}</button>
       </div>
       <div class="publish-stage-layout" :class="{ 'publish-stage-layout--picking': themePickerOpen }">
         <div class="publish-art">
@@ -272,7 +357,7 @@ onUnmounted(() => { closeAi(); keywordRequest?.abort() })
           </CoupletArtwork>
         </div>
         <section v-show="themePickerOpen" id="theme-picker" class="theme-picker" aria-labelledby="theme-title">
-          <h3 id="theme-title">可选主题</h3>
+          <h3 id="theme-title">编辑底色</h3>
           <div class="theme-options">
             <button v-for="theme in themes" :key="theme.id" type="button" class="theme-option"
               :aria-pressed="draft.theme === theme.id" @click="draft.theme = theme.id; message = ''">
@@ -282,6 +367,23 @@ onUnmounted(() => { closeAi(); keywordRequest?.abort() })
           </div>
         </section>
       </div>
+      <div class="ai-settings artwork-controls">
+        <label>图片模板
+          <select v-model="templateVersionId" :disabled="templatesLoading || workLoading || saving">
+            <option :value="null">默认竖排</option>
+            <option v-if="historical" :value="templateVersionId">已保存的历史模板</option>
+            <option v-else-if="templateVersionId && !templates.some(option => option.templateVersionId === templateVersionId)"
+              :value="templateVersionId" disabled>所选版本不可用</option>
+            <option v-for="option in templates" :key="option.templateVersionId" :value="option.templateVersionId">
+              {{ zodiacNames[option.zodiacCode] }}
+            </option>
+          </select>
+        </label>
+        <button type="button" class="secondary-button" :disabled="!canRender" @click="preview?.open(signal => renderImage('preview', signal))">图片预览</button>
+        <button type="button" class="secondary-button" :disabled="!canRender || downloading" @click="downloadImage">下载 PNG</button>
+      </div>
+      <p v-if="historical && !savedLinesMatch">先保存修改，再用历史模板预览或下载。</p>
+      <p v-if="templateError" role="alert">{{ templateError }} <button type="button" class="secondary-button" @click="loadTemplates">重试</button></p>
     </section>
 
     <section class="publish-details panel" aria-labelledby="description-title">
@@ -306,10 +408,16 @@ onUnmounted(() => { closeAi(); keywordRequest?.abort() })
         <p role="status">{{ message }}</p>
         <button v-if="legacyDraft && !savedWork && !route.query.workId" type="button" class="secondary-button"
           @click="draft = { ...legacyDraft }; legacyDraft = null">导入旧草稿</button>
-        <button type="button" class="primary-button" :disabled="!ready || saving || workLoading || (!!route.query.workId && !savedWork)" @click="saveDraft">{{ saving ? '正在保存' : '保存草稿' }}</button>
+        <button type="button" class="secondary-button" :disabled="!ready || saving || publishing || workLoading || (!!route.query.workId && !savedWork)"
+          @click="saveDraft">{{ saving ? '正在审核并保存' : savedWork?.publication.visible ? '保存并更新广场' : '保存草稿' }}</button>
+        <button v-if="savedWork?.publication.visible" type="button" class="secondary-button" :disabled="saving || publishing" @click="changePublication(true)">撤回发布</button>
+        <button v-else type="button" class="primary-button"
+          :disabled="!ready || saving || publishing || workLoading || (!!route.query.workId && !savedWork) || savedWork?.publication.publicationRestricted"
+          @click="changePublication(false)">{{ publishing ? '正在审核发布' : '发布到广场' }}</button>
       </div>
     </section>
 
+    <PngPreview ref="preview" />
     <dialog ref="editDialog" class="detail-dialog publish-dialog" aria-labelledby="edit-field-title">
       <form class="publish-dialog-form" @submit.prevent="applyEdit">
         <header class="detail-heading">

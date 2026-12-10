@@ -1,7 +1,10 @@
-package com.coupletstudio.work;
+package com.coupletstudio.controller;
 
 import com.coupletstudio.account.Accounts;
+import com.coupletstudio.work.PersonalWorks;
+import com.coupletstudio.work.Publications;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import java.security.Principal;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -12,10 +15,12 @@ import org.springframework.web.bind.annotation.*;
 public class PersonalWorksController {
     private final PersonalWorks works;
     private final Accounts accounts;
+    private final Publications publications;
 
-    public PersonalWorksController(PersonalWorks works, Accounts accounts) {
+    public PersonalWorksController(PersonalWorks works, Accounts accounts, Publications publications) {
         this.works = works;
         this.accounts = accounts;
+        this.publications = publications;
     }
 
     @PostMapping
@@ -39,4 +44,18 @@ public class PersonalWorksController {
     PersonalWorks.View update(Principal principal, @PathVariable long workId, @Valid @RequestBody PersonalWorks.WorkInput input) {
         return works.update(accounts.activeId(principal.getName()), workId, input);
     }
+
+    @PostMapping("/{workId}/publish")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    Publications.Submission publish(Principal principal, @PathVariable long workId, @Valid @RequestBody Publish input) {
+        return publications.publish(accounts.activeId(principal.getName()), workId, input.draftVersion());
+    }
+
+    @DeleteMapping("/{workId}/publication")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void withdraw(Principal principal, @PathVariable long workId) {
+        publications.withdraw(accounts.activeId(principal.getName()), workId);
+    }
+
+    record Publish(@NotBlank String draftVersion) {}
 }

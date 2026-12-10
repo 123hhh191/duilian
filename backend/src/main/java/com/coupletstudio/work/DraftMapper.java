@@ -15,15 +15,16 @@ import org.apache.ibatis.annotations.Update;
 /** 按作者查询当前草稿，写入时在事务中追加修订并切换草稿指针。 */
 @Mapper
 public interface DraftMapper {
-    String VIEW = "SELECT w.id, r.upper_line, r.lower_line, r.title, r.description, r.theme, r.rhyme_standard, "
-            + "r.revision_no, r.template_version_id, w.created_at, w.updated_at "
-            + "FROM work w JOIN work_revision r ON r.id = w.draft_revision_id AND r.work_id = w.id ";
+    String VIEW = "SELECT w.id, r.id AS revision_id, r.upper_line, r.lower_line, r.title, r.description, r.theme, r.rhyme_standard, "
+            + "r.revision_no, r.template_version_id, r.text_checked_at, w.created_at, w.updated_at, "
+            + "w.public_submission_id, w.publish_requested, w.publication_restricted, "
+            + "s.id AS latest_submission_id, sr.revision_no AS submitted_revision_no, s.status AS review_status, s.reviewed_at "
+            + "FROM work w JOIN work_revision r ON r.id = w.draft_revision_id AND r.work_id = w.id "
+            + "LEFT JOIN work_submission s ON s.id = w.latest_submission_id AND s.work_id = w.id "
+            + "LEFT JOIN work_revision sr ON sr.id = s.revision_id AND sr.work_id = w.id ";
 
     @Select(VIEW + "WHERE w.id = #{id} AND w.author_id = #{author}")
     Optional<Row> findOwned(@Param("author") long author, @Param("id") long id);
-
-    @Select(VIEW + "WHERE w.id = #{id} AND w.author_id = #{author} FOR UPDATE")
-    Optional<Row> lockOwned(@Param("author") long author, @Param("id") long id);
 
     // 以更新时间和作品 ID 共同划分页边界，时间相同的记录仍有稳定顺序。
     @Select({"<script>", VIEW, "WHERE w.author_id = #{author}",
@@ -39,9 +40,9 @@ public interface DraftMapper {
 
     @Insert("""
             INSERT INTO work_revision (work_id, revision_no, upper_line, lower_line, title, description,
-                                       theme, rhyme_standard, template_version_id)
+                                       theme, rhyme_standard, template_version_id, text_checked_at)
             VALUES (#{id}, #{version}, #{input.upperLine}, #{input.lowerLine}, #{input.title}, #{input.description},
-                    #{input.theme}, #{input.rhymeStandard}, #{templateVersion})
+                    #{input.theme}, #{input.rhymeStandard}, #{templateVersion}, CURRENT_TIMESTAMP(6))
             """)
     @Options(useGeneratedKeys = true, keyProperty = "key.id", keyColumn = "id")
     void createRevision(@Param("id") long id, @Param("version") BigInteger version,
@@ -51,7 +52,16 @@ public interface DraftMapper {
     @Update("UPDATE work SET draft_revision_id = #{revision}, updated_at = CURRENT_TIMESTAMP(6) WHERE id = #{id}")
     void setRevision(@Param("id") long id, @Param("revision") long revision);
 
-    record Row(Long id, String upperLine, String lowerLine, String title, String description, String theme,
-               String rhymeStandard, BigInteger revisionNo, Long templateVersionId,
-               LocalDateTime createdAt, LocalDateTime updatedAt) {}
+    @Update("UPDATE work_revision SET text_checked_at = CURRENT_TIMESTAMP(6) WHERE id = #{revision} AND text_checked_at IS NULL")
+    void noteChecked(@Param("revision") long revision);
+
+    record Row(Long id, Long revisionId, String upperLine, String lowerLine, String title, String description, String theme,
+               String rhymeStandard, BigInteger revisionNo, Long templateVersionId, LocalDateTime textCheckedAt,
+               LocalDateTime createdAt, LocalDateTime updatedAt, Long publicSubmissionId, boolean publishRequested,
+               boolean publicationRestricted, Long latestSubmissionId, BigInteger submittedRevisionNo,
+               String reviewStatus, LocalDateTime reviewedAt) {
+        PersonalWorks.WorkInput input() {
+            return new PersonalWorks.WorkInput(upperLine, lowerLine, title, description, theme, rhymeStandard, null, null);
+        }
+    }
 }

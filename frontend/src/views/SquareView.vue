@@ -1,61 +1,76 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { api, auth } from '../api'
 import CoupletArtwork from '../components/CoupletArtwork.vue'
 import SquareDetail from '../components/SquareDetail.vue'
-import { sampleCouplets, type SquareCouplet } from '../couplets'
+import type { SquarePage, SquareWork } from '../works'
 
-const categories = ['全部', '新春', '山水', '节令', '日常'] as const
-const category = ref<typeof categories[number]>('全部')
+const items = ref<SquareWork[]>([])
+const next = ref<string | null>(null)
+const selected = ref('')
+const actor = ref('')
+const loading = ref(true)
+const error = ref('')
 const query = ref('')
-const selected = ref<SquareCouplet | null>(null)
 const results = computed(() => {
   const term = query.value.trim().toLowerCase()
-  return sampleCouplets.filter(couplet =>
-    (category.value === '全部' || couplet.category === category.value) &&
-    (!term || [couplet.title, couplet.upper, couplet.lower, couplet.category]
-      .some(text => text.toLowerCase().includes(term))),
-  )
+  return items.value.filter(work => !term
+    || [work.title, work.upperLine, work.lowerLine, work.theme, work.author.loginName]
+      .some(text => text?.toLowerCase().includes(term)))
 })
 
+async function load(cursor?: string) {
+  loading.value = true
+  error.value = ''
+  try {
+    const page = await api<SquarePage<SquareWork>>('/square/works' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''))
+    const shown = cursor ? new Set(items.value.map(work => work.id)) : new Set()
+    items.value = [...(cursor ? items.value : []), ...page.items.filter(work => !shown.has(work.id))]
+    next.value = page.nextCursor
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '暂时无法读取广场作品。'
+  } finally {
+    loading.value = false
+  }
+}
+
+function update(work: SquareWork) {
+  items.value = items.value.map(item => item.id === work.id ? work : item)
+}
+
+onMounted(() => {
+  load()
+  auth.current().then(account => { actor.value = account.id }).catch(() => {})
+})
 </script>
 
 <template>
   <section class="square" aria-labelledby="square-title">
     <header class="square-heading">
-      <div>
-        <h1 id="square-title">对联广场</h1>
-        <p class="section-note">赏读联文，找一点创作灵感。</p>
-      </div>
+      <h1 id="square-title">对联广场</h1>
       <label class="search-box">
         <span class="search-icon" aria-hidden="true"></span>
-        <input v-model="query" type="search" aria-label="搜索对联" placeholder="搜索标题或联文" />
+        <input v-model="query" type="search" aria-label="筛选已加载的对联" placeholder="筛选已加载的对联">
       </label>
     </header>
-
-    <div class="filter-row">
-      <div class="filters" aria-label="作品分类">
-        <button v-for="item in categories" :key="item" type="button"
-          :aria-pressed="category === item" @click="category = item">{{ item }}</button>
-      </div>
-      <span class="sample-label">样例作品</span>
-    </div>
-
+    <p v-if="error" role="alert">{{ error }} <button class="secondary-button" type="button" @click="load()">刷新</button></p>
     <div v-if="results.length" class="art-grid">
-      <article v-for="couplet in results" :key="couplet.id" class="work-card">
-        <button type="button" class="work-button" :aria-label="'查看《' + couplet.title + '》'" @click="selected = couplet">
-          <CoupletArtwork :title="couplet.title" :upper="couplet.upper" :lower="couplet.lower" :theme="couplet.theme" />
-          <span class="work-meta">
-            <strong>{{ couplet.title }}</strong>
-            <span>{{ couplet.category }}</span>
-          </span>
+      <article v-for="work in results" :key="work.id" class="work-card">
+        <button type="button" class="work-button" :aria-label="'查看《' + (work.title || '未命名对联') + '》'" @click="selected = work.id">
+          <CoupletArtwork :title="work.title || '未命名对联'" :upper="work.upperLine" :lower="work.lowerLine" theme="vermilion" />
+          <span class="work-meta"><strong>{{ work.title || '未命名对联' }}</strong><span>{{ work.author.loginName }}</span></span>
         </button>
       </article>
     </div>
-    <div v-else class="empty-state">
-      <p>没有找到匹配的对联。</p>
-      <button type="button" class="secondary-button" @click="query = ''; category = '全部'">重置筛选</button>
+    <div v-else-if="!loading && !error" class="empty-state">
+      <p>{{ query ? '已加载的作品里没有匹配的对联。' : '广场还没有公开作品。' }}</p>
     </div>
-
-    <SquareDetail v-if="selected" :couplet="selected" @close="selected = null" />
+    <button v-if="next" class="secondary-button square-more" type="button" :disabled="loading" @click="load(next ?? undefined)">加载更多</button>
+    <p v-if="loading" role="status">正在读取作品</p>
+    <SquareDetail v-if="selected" :key="selected" :work-id="selected" :actor="actor" @close="selected = ''" @updated="update" />
   </section>
 </template>
+
+<style scoped>
+.square-more { margin-top: 16px; }
+</style>

@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /** 统一输出控制器和安全过滤器的 Problem Details 响应。 */
 @RestControllerAdvice
@@ -38,6 +39,11 @@ public class ApiProblems {
             MethodArgumentTypeMismatchException.class})
     ProblemDetail invalidRequest(HttpServletRequest request) {
         return problem(request, HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "请求参数格式或长度不正确。");
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ProblemDetail invalidTemplateSize(HttpServletRequest request) {
+        return problem(request, HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_TEMPLATE_ASSET", "PNG 底图不能超过 8 MB。");
     }
 
     public void write(HttpServletRequest request, HttpServletResponse response, HttpStatus status,

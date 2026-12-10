@@ -1,6 +1,6 @@
 # 智能诗词对联创作系统
 
-Java 21、Spring Boot、MyBatis、MySQL、Flyway 与 Vue 3。普通用户从 `/login` 登录后可用关键词创作，并在 `/app/publish` 和 `/app/me` 编辑和查看个人作品。管理员从 `/admin/login` 登录并在 `/admin/models` 管理创作模型。广场页面目前展示内置样例。后端健康检查为 `GET /api/v1/health`。
+Java 21、Spring Boot、MyBatis、MySQL、Flyway 与 Vue 3。普通用户从 `/login` 登录后可用关键词创作，并在 `/app/publish` 和 `/app/me` 编辑和查看个人作品。作品可以在审核通过后发布到广场，支持点赞、评论和 PNG 下载。管理员从 `/admin/login` 登录并在 `/admin/models` 管理创作模型。后端健康检查为 `GET /api/v1/health`。
 
 ## 本地启动
 
@@ -17,6 +17,8 @@ npm.cmd run dev
 H2 数据保留到本次运行结束。启动前设置 `COUPLET_BOOTSTRAP_ADMIN_PASSWORD` 可初始化本地 `root` 管理员。需要固定保存数据时按下文启动 MySQL 后端。
 
 使用已运行的后端时，可设置 `COUPLET_API_TARGET` 为后端地址。执行 `npm.cmd run preview` 单独预览构建产物时，须确保后端已经启动才能访问 API。
+
+如果本机同时运行 H2 和 MySQL 后端，可在 `frontend/.env.development.local` 设置 `COUPLET_LOCAL_API_TARGET`，例如 `http://127.0.0.1:18080`。该地址优先用于本机开发环境，Vite 将浏览器的 `/api` 请求代理到这个地址。使用该配置时先启动对应后端，再启动前端。
 
 ## 本地 AI 建议
 
@@ -39,13 +41,25 @@ Set-Location backend
 mvn.cmd spring-boot:run
 ```
 
-连接其他数据库时可设置 `COUPLET_DB_URL`。新环境先创建使用 `utf8mb4` 的空库，并授权应用账号执行迁移和读写。Flyway 启动时依次应用公共 V1 和数据库专用的后续迁移。MySQL V3 在作品修订表增加标题和介绍，已有数据可以继续读取。
+连接其他数据库时可设置 `COUPLET_DB_URL`。新环境先创建使用 `utf8mb4` 的空库，并授权应用账号执行迁移和读写。Flyway 启动时依次应用公共 V1 和数据库专用的后续迁移。MySQL V4 增加生肖模板更新时间，V5 增加正文审核时间和审核审计表。
 
 通过 HTTPS 部署时设置 `COUPLET_COOKIE_SECURE=true`。首次初始化管理员时通过环境配置 `COUPLET_BOOTSTRAP_ADMIN_PASSWORD`，已经初始化过的数据库可省略该变量。
 
 此前通过 `mysql-schema.sql` 手工初始化的数据库已经具备 V2 结构。若该库尚无 `flyway_schema_history`，先核对表结构，再用 `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true` 和 `SPRING_FLYWAY_BASELINE_VERSION=2` 做一次基线登记。完成后移除这两个环境变量，后续启动按常规迁移。
 
 `com.coupletstudio.persistence.entity` 包包含 19 张表对应的 Java 记录类，`com.coupletstudio.persistence.mapper` 包包含相应的 MyBatis 接口。`findById` 返回 `Optional`，复合主键按列传参。完整持久层使用 MySQL；H2 配置用于本地应用和接口检查。
+
+## 生肖模板和 PNG 导出
+
+管理员在 `/admin/templates` 上传、预览和启用底图。底图为 1800 × 1500 像素的 PNG，单张上限 8 MB。工作台可切换模板、预览并直接下载，也可保存后在「我的作品」里按保存时的版本出图。
+
+设置 `COUPLET_TEMPLATE_ASSET_DIR` 可指定后端私有素材目录，缺省为运行目录下的 `couplet-assets.local`。使用持久数据库时，素材目录应持久化并随数据库备份。可用 `COUPLET_RENDER_FONT_PATH` 指定中文字体文件（TTF、OTF 或 TTC），部署到多台后端时使用同一版本的已授权字体。
+
+## 发布和评论审核
+
+保存作品正文和提交评论之前，后端先匹配 `banned_word` 中启用的词条，再用 `DEEPSEEK_API_KEY` 调用 DeepSeek 做语义审核。空词表时全部送模型审核。旧草稿首次公开前补审。审核通过后才保存正文，修改已发布作品时才切换公开版本。
+
+拒绝、疑似和审核服务故障只记录受控分类与规则编号。被拦截内容可修改后重提。广场的图片预览和下载使用当前公开版本，撤回会同时关闭广场详情和图片入口。
 
 ## 构建和检查
 

@@ -1,4 +1,4 @@
-package com.coupletstudio.creation;
+package com.coupletstudio.controller;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;

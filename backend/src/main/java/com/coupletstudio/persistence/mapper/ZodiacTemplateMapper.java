@@ -9,7 +9,7 @@ import org.apache.ibatis.annotations.Select;
 @Mapper
 public interface ZodiacTemplateMapper {
     @Select("""
-            SELECT `id`, `zodiac_code`, `enabled`, `current_version_id`, `created_at`
+            SELECT `id`, `zodiac_code`, `enabled`, `current_version_id`, `created_at`, `updated_at`
             FROM `zodiac_template`
             WHERE `id` = #{id}
             """)

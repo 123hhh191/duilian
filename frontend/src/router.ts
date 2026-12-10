@@ -4,7 +4,7 @@ import SquareView from './views/SquareView.vue'
 import PublishView from './views/PublishView.vue'
 import ProfileView from './views/ProfileView.vue'
 import LoginView from './views/LoginView.vue'
-import { api, ApiError, type SessionAccount } from './api'
+import { auth } from './api'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -24,8 +24,9 @@ export const router = createRouter({
         ...adminSections.map(section => ({
           path: section.id,
           name: 'admin-' + section.id,
-          component: section.id === 'models' ? () => import('./admin/ModelConfigView.vue') : () => import('./admin/AdminSectionView.vue'),
-          props: { section },
+          component: section.id === 'models' ? () => import('./admin/ModelConfigView.vue')
+            : section.id === 'templates' ? () => import('./admin/TemplateAdminView.vue') : () => import('./admin/AdminSectionView.vue'),
+          props: section.id === 'models' || section.id === 'templates' ? false : { section },
           meta: { title: section.label },
         })),
       ],
@@ -39,12 +40,10 @@ router.beforeEach(async to => {
   if (to.meta.publicPage) return true
   const expectedRole = to.meta.admin ? 'ADMIN' : 'USER'
   try {
-    const account = await api<SessionAccount>('/auth/me')
+    const account = await auth.current()
     if (account.role === expectedRole) return true
-  } catch (error) {
-    if (!(error instanceof ApiError && error.status === 401)) {
-      return { name: to.meta.admin ? 'admin-login' : 'login', query: { next: to.fullPath } }
-    }
+  } catch {
+    // 会话无法确认时回到对应角色的登录入口。
   }
   return { name: to.meta.admin ? 'admin-login' : 'login', query: { next: to.fullPath } }
 })

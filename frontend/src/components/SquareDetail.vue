@@ -1,174 +1,158 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { api, apiPng, ApiError } from '../api'
+import { downloadPng } from '../artwork'
 import CoupletArtwork from './CoupletArtwork.vue'
-import { readSquareActivity, writeSquareActivity } from '../squareActivity'
-import type { SquareCouplet } from '../couplets'
+import PngPreview from './PngPreview.vue'
+import type { PublicComment, SquarePage, SquareWork } from '../works'
 
-const props = defineProps<{ couplet: SquareCouplet }>()
-const emit = defineEmits<{ close: [] }>()
-const dialog = ref<HTMLDialogElement | null>(null)
-const media = ref<HTMLElement | null>(null)
-const downloading = ref(false)
-const commentInput = ref<HTMLInputElement | null>(null)
-const activity = ref(readSquareActivity())
+const props = defineProps<{ workId: string; actor: string }>()
+const emit = defineEmits<{ close: []; updated: [work: SquareWork] }>()
+const dialog = ref<HTMLDialogElement>()
+const preview = ref<InstanceType<typeof PngPreview>>()
+const work = ref<SquareWork>()
+const comments = ref<PublicComment[]>([])
+const next = ref<string | null>(null)
 const comment = ref('')
-const report = ref('')
-const reporting = ref(false)
-const moreOpen = ref(false)
-const status = ref('')
-const view = ref(0)
-const views = ['完整版式', '联文特写']
-const comments = computed(() => activity.value.comments[props.couplet.id] ?? [])
-const liked = computed(() => activity.value.likes.includes(props.couplet.id))
-const collected = computed(() => activity.value.collections.includes(props.couplet.id))
-const following = computed(() => activity.value.follows.includes(props.couplet.author))
+const loading = ref(true)
+const busy = ref(false)
+const error = ref('')
+const controller = new AbortController()
+const path = computed(() => '/square/works/' + props.workId)
 
-onMounted(() => dialog.value?.showModal())
-
-function toggle(key: 'likes' | 'collections' | 'follows', id: string) {
-  const values = activity.value[key]
-  activity.value[key] = values.includes(id) ? values.filter(value => value !== id) : [...values, id]
-  persist()
+async function loadComments(cursor?: string) {
+  const tail = cursor ? '?cursor=' + encodeURIComponent(cursor) : ''
+  const page = await api<SquarePage<PublicComment>>(path.value + '/comments' + tail, 'GET', undefined, controller.signal)
+  const shown = cursor ? new Set(comments.value.map(item => item.id)) : new Set()
+  comments.value = [...(cursor ? comments.value : []), ...page.items.filter(item => !shown.has(item.id))]
+  next.value = page.nextCursor
 }
 
-function persist() {
-  status.value = writeSquareActivity(activity.value) ? '' : '浏览器无法保存本次操作。'
+function update(updated: SquareWork) {
+  work.value = updated
+  emit('updated', updated)
+}
+
+async function refresh() {
+  update(await api<SquareWork>(path.value, 'GET', undefined, controller.signal))
+  await loadComments()
+}
+
+async function run(action: () => Promise<void>) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    await action()
+  } catch (cause) {
+    if (controller.signal.aborted) return
+    error.value = cause instanceof Error ? cause.message : '操作失败，请稍后重试。'
+    if (cause instanceof ApiError && cause.status === 404) work.value = undefined
+  } finally {
+    busy.value = false
+    loading.value = false
+  }
+}
+
+onMounted(() => { dialog.value?.showModal(); run(refresh) })
+onUnmounted(() => controller.abort())
+
+function toggleLike() {
+  const current = work.value
+  if (!current) return
+  return run(async () => {
+    const like = await api<Pick<SquareWork, 'likedByMe' | 'likeCount'>>(path.value + '/like', current.likedByMe ? 'DELETE' : 'PUT', undefined, controller.signal)
+    update({ ...current, ...like })
+  })
 }
 
 function addComment() {
-  const text = comment.value.trim()
-  if (!text) return
-  activity.value.comments[props.couplet.id] = [...comments.value, { id: crypto.randomUUID(), text }]
-  comment.value = ''
-  persist()
+  const body = comment.value.trim()
+  if (!body) return
+  return run(async () => {
+    await api(path.value + '/comments', 'POST', { body }, controller.signal)
+    comment.value = ''
+    await refresh()
+  })
 }
 
 function removeComment(id: string) {
-  activity.value.comments[props.couplet.id] = comments.value.filter(item => item.id !== id)
-  persist()
+  return run(async () => {
+    await api('/comments/' + id, 'DELETE', undefined, controller.signal)
+    await refresh()
+  })
 }
 
-function submitReport() {
-  const text = report.value.trim()
-  if (!text) return
-  activity.value.reports[props.couplet.id] = text
-  persist()
-  if (!status.value) {
-    status.value = '举报说明已保存在当前浏览器。'
-    reporting.value = false
-    report.value = ''
-  }
+function image(format: 'preview' | 'png', submission: string, signal: AbortSignal) {
+  return apiPng(path.value + '/' + format + '?publicSubmissionId=' + encodeURIComponent(submission), 'GET', undefined, signal)
 }
 
-async function downloadArtwork() {
-  const artwork = media.value?.querySelector<HTMLElement>('.artwork')
-  if (!artwork || downloading.value) return
-
-  downloading.value = true
-  status.value = ''
-  try {
-    const { toBlob } = await import('html-to-image')
-    const image = await toBlob(artwork, { pixelRatio: 2, skipFonts: true })
-    if (!image) throw new Error('PNG is empty')
-
-    const url = URL.createObjectURL(image)
-    const file = document.createElement('a')
-    file.href = url
-    file.download = props.couplet.title.replace(/[<>:"/\\|?*]/g, '＿') + '.png'
-    dialog.value?.append(file)
-    file.click()
-    file.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  } catch {
-    status.value = '下载失败，请重试。'
-  } finally {
-    downloading.value = false
-  }
+function previewArtwork() {
+  const submission = work.value?.publicSubmissionId
+  if (submission) preview.value?.open(signal => image('preview', submission, signal))
 }
 
-function moveView(direction: number) {
-  view.value = (view.value + direction + views.length) % views.length
+function downloadArtwork() {
+  const submission = work.value?.publicSubmissionId
+  if (submission) return run(async () => {
+    downloadPng(await image('png', submission, controller.signal), 'couplet-' + props.workId + '.png')
+  })
 }
 </script>
 
 <template>
-  <dialog ref="dialog" class="detail-dialog square-detail" aria-labelledby="detail-title"
-    @close="emit('close')" @click.self="dialog?.close()">
-    <div class="square-detail-layout">
-      <section ref="media" class="square-detail-media" :class="{ 'square-detail-media--zoom': view === 1 }" aria-label="作品预览"
-        @keydown.left.prevent="moveView(-1)" @keydown.right.prevent="moveView(1)">
-        <CoupletArtwork :title="couplet.title" :upper="couplet.upper" :lower="couplet.lower" :theme="couplet.theme" />
-        <div class="media-position" aria-live="polite">{{ view + 1 }} / {{ views.length }}</div>
-        <button type="button" class="media-arrow media-arrow--previous" aria-label="上一视图" @click="moveView(-1)">‹</button>
-        <button type="button" class="media-arrow media-arrow--next" aria-label="下一视图" @click="moveView(1)">›</button>
-        <div class="media-views" aria-label="预览视图">
-          <button v-for="(label, index) in views" :key="label" type="button" :aria-pressed="view === index"
-            @click="view = index">{{ label }}</button>
-        </div>
+  <dialog ref="dialog" class="detail-dialog square-detail" aria-labelledby="detail-title" @close="emit('close')">
+    <div v-if="work" class="square-detail-layout">
+      <section class="square-detail-media" aria-label="联文">
+        <CoupletArtwork :title="work.title || '未命名对联'" :upper="work.upperLine" :lower="work.lowerLine" theme="vermilion" />
+        <div class="media-views"><button type="button" @click="previewArtwork">查看作品图片</button></div>
       </section>
-
       <section class="square-detail-info">
         <div class="square-detail-scroll">
           <header class="square-detail-header">
-            <span class="detail-avatar" aria-hidden="true">{{ couplet.author.slice(0, 1) }}</span>
-            <strong class="detail-author">{{ couplet.author }}</strong>
-            <button type="button" class="follow-button" :aria-pressed="following"
-              @click="toggle('follows', couplet.author)">{{ following ? '已关注' : '关注' }}</button>
-            <button type="button" class="detail-close" aria-label="关闭详情" autofocus @click="dialog?.close()">×</button>
+            <span class="detail-avatar" aria-hidden="true">{{ work.author.loginName.slice(0, 1) }}</span>
+            <strong class="detail-author">{{ work.author.loginName }}</strong>
+            <button type="button" class="detail-close" aria-label="关闭详情" @click="dialog?.close()">×</button>
           </header>
-
-          <h2 id="detail-title">{{ couplet.title }}</h2>
-          <p class="detail-description">{{ couplet.description }}</p>
-          <div class="detail-meta">
-            <span>{{ couplet.category }} · 样例作品</span>
-            <div class="detail-more">
-              <button type="button" class="detail-more-trigger" aria-label="更多操作"
-                :aria-expanded="moreOpen" aria-controls="square-more-actions" @click="moreOpen = !moreOpen">···</button>
-              <div v-show="moreOpen" id="square-more-actions" class="detail-more-actions">
-                <button type="button" class="secondary-button" @click="reporting = !reporting; moreOpen = false">
-                  {{ reporting ? '取消举报' : '举报作品' }}
-                </button>
-              </div>
-            </div>
-          </div>
-          <form v-if="reporting" class="detail-report" @submit.prevent="submitReport">
-            <label>举报说明<input v-model="report" maxlength="200" required placeholder="填写举报原因" /></label>
-            <button type="submit" class="secondary-button" :disabled="!report.trim()">保存举报说明</button>
-          </form>
-          <p v-if="status" class="detail-status" role="status">{{ status }}</p>
-
+          <h2 id="detail-title">{{ work.title || '未命名对联' }}</h2>
+          <p v-if="work.description" class="detail-description">{{ work.description }}</p>
+          <p v-if="error" class="detail-status" role="alert">{{ error }}
+            <button type="button" class="quiet-button" :disabled="busy" @click="run(refresh)">刷新作品</button>
+          </p>
           <section class="detail-comments" aria-labelledby="detail-comment-title">
-            <h3 id="detail-comment-title">评论 <span>{{ comments.length }}</span></h3>
+            <h3 id="detail-comment-title">评论 <span>{{ work.commentCount }}</span></h3>
             <ul v-if="comments.length" class="detail-comment-list">
               <li v-for="item in comments" :key="item.id">
-                <span class="detail-avatar detail-avatar--small" aria-hidden="true">我</span>
-                <div><strong>我</strong><p>{{ item.text }}</p></div>
-                <button type="button" class="quiet-button" aria-label="删除这条评论" @click="removeComment(item.id)">删除</button>
+                <span class="detail-avatar detail-avatar--small" aria-hidden="true">{{ item.author.loginName.slice(0, 1) }}</span>
+                <div><strong>{{ item.author.loginName }}</strong><p>{{ item.body }}</p></div>
+                <button v-if="item.author.id === actor" type="button" class="quiet-button" :disabled="busy"
+                  aria-label="删除这条评论" @click="removeComment(item.id)">删除</button>
               </li>
             </ul>
             <p v-else class="detail-empty">还没有评论。</p>
+            <button v-if="next" type="button" class="quiet-button" :disabled="busy" @click="run(() => loadComments(next ?? undefined))">更多评论</button>
           </section>
         </div>
-
         <footer class="square-detail-actions">
           <form class="detail-comment-form" @submit.prevent="addComment">
-            <input ref="commentInput" v-model="comment" aria-label="写评论" placeholder="说点什么…" maxlength="200" />
-            <button v-if="comment.trim()" type="submit" class="comment-send">发送</button>
+            <input v-model="comment" aria-label="写评论" placeholder="说点什么…" maxlength="500" :disabled="busy">
+            <button type="submit" class="comment-send" :disabled="busy || !comment.trim()">发送</button>
           </form>
-          <button type="button" class="detail-action" aria-label="点赞" :aria-pressed="liked" @click="toggle('likes', couplet.id)">
-            <span aria-hidden="true">{{ liked ? '♥' : '♡' }}</span>点赞
+          <button type="button" class="detail-action" aria-label="点赞" :aria-pressed="work.likedByMe" :disabled="busy" @click="toggleLike">
+            <span aria-hidden="true">{{ work.likedByMe ? '♥' : '♡' }}</span> {{ work.likeCount }}
           </button>
-          <button type="button" class="detail-action" aria-label="收藏" :aria-pressed="collected" @click="toggle('collections', couplet.id)">
-            <span aria-hidden="true">{{ collected ? '★' : '☆' }}</span>收藏
-          </button>
-          <button type="button" class="detail-action" aria-label="评论" @click="commentInput?.focus()">
-            <span class="bubble-icon" aria-hidden="true"></span>评论<span v-if="comments.length" class="comment-count">{{ comments.length }}</span>
-          </button>
-          <button type="button" class="detail-action" :disabled="downloading" @click="downloadArtwork">
-            <span aria-hidden="true">↓</span>{{ downloading ? '生成中' : '下载' }}
-          </button>
+          <button type="button" class="detail-action" :disabled="busy" @click="downloadArtwork">下载 PNG</button>
         </footer>
       </section>
     </div>
+    <div v-else class="square-detail-scroll">
+      <header class="square-detail-header">
+        <h2 id="detail-title">作品详情</h2>
+        <button type="button" class="detail-close" aria-label="关闭详情" autofocus @click="dialog?.close()">×</button>
+      </header>
+      <p v-if="loading" role="status">正在读取作品</p>
+      <p v-else-if="error" role="alert">{{ error }}</p>
+    </div>
+    <PngPreview ref="preview" />
   </dialog>
 </template>

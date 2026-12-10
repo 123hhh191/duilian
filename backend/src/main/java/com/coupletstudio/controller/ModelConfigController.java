@@ -1,5 +1,6 @@
-package com.coupletstudio.model;
+package com.coupletstudio.controller;
 
+import com.coupletstudio.model.ModelSettings;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Map;
 import org.springframework.http.HttpStatus;

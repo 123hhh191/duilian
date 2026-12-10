@@ -11,7 +11,7 @@ import org.apache.ibatis.annotations.Select;
 public interface WorkRevisionMapper {
     @Select("""
             SELECT `id`, `work_id`, `revision_no`, `upper_line`, `lower_line`, `theme`, `rhyme_standard`,
-                   `template_version_id`, `created_at`, `title`, `description`
+                   `template_version_id`, `created_at`, `title`, `description`, `text_checked_at`
             FROM `work_revision`
             WHERE `id` = #{id}
             """)

@@ -1,5 +1,6 @@
-package com.coupletstudio.account;
+package com.coupletstudio.controller;
 
+import com.coupletstudio.account.Accounts;
 import com.coupletstudio.persistence.entity.Account;
 import com.coupletstudio.web.ApiException;
 import jakarta.servlet.http.HttpServletRequest;

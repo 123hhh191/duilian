@@ -1,0 +1,22 @@
+package com.coupletstudio.review;
+
+import java.util.List;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+@Mapper
+public interface TextReviewMapper {
+    @Select("SELECT id, normalized_word FROM banned_word WHERE enabled = TRUE ORDER BY id")
+    List<Keyword> enabledKeywords();
+
+    @Insert("""
+            INSERT INTO text_review_audit (actor_id, work_id, scope, decision, category, rule_id)
+            VALUES (#{actor}, #{work}, #{scope}, #{decision}, #{category}, #{rule})
+            """)
+    void audit(@Param("actor") long actor, @Param("work") Long work, @Param("scope") String scope,
+               @Param("decision") String decision, @Param("category") String category, @Param("rule") Long rule);
+
+    record Keyword(long id, String normalizedWord) {}
+}

@@ -8,6 +8,7 @@ public record ZodiacTemplate(
         String zodiacCode,
         Boolean enabled,
         Long currentVersionId,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        LocalDateTime updatedAt
 ) {
 }
