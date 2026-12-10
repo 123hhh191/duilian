@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: couplet-studio
+  datasource:
+    url: ${COUPLET_DB_URL:jdbc:mysql://127.0.0.1:3306/intelligent_couplet?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
+    username: ${COUPLET_DB_USER}
+    password: ${COUPLET_DB_PASSWORD}
+  flyway:
+    enabled: true
+    locations:
+      - classpath:db/migration/common
+      - classpath:db/migration/{vendor}
+    clean-disabled: true
+  session:
+    jdbc:
+      initialize-schema: never
+
+server:
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        secure: ${COUPLET_COOKIE_SECURE:false}
+        same-site: lax
+
+spring.task.scheduling.pool.size: 2
+logging.pattern.level: "%5p [%X{requestId:-}]"
+
+mybatis:
+  configuration:
+    map-underscore-to-camel-case: true
+    arg-name-based-constructor-auto-mapping: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+      base-path: /api/v1
+  endpoint:
+    health:
+      show-details: never
