@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CreationJobs {
-    static final String PROMPT_VERSION = "keywords-deepseek-v1";
+    static final String PROMPT_VERSION = "keywords-deepseek-v2";
     private final CreationQueue queue;
     private final CreationTaskMapper tasks;
     private final ModelSettings models;
@@ -44,8 +44,8 @@ public class CreationJobs {
         var id = new GeneratedId();
         boolean analysis = "ANALYZE".equals(input.mode());
         String promptVersion = switch (input.mode()) {
-            case "CONTINUE" -> "continuation-deepseek-v1";
-            case "EXPAND" -> "expansion-deepseek-v1";
+            case "CONTINUE" -> "continuation-deepseek-v3";
+            case "EXPAND" -> "expansion-deepseek-v2";
             case "ANALYZE" -> "analysis-deepseek-v1";
             default -> PROMPT_VERSION;
         };
@@ -83,6 +83,9 @@ public class CreationJobs {
         if (input.mode() == null || !Set.of("KEYWORDS", "CONTINUE", "EXPAND", "ANALYZE").contains(input.mode())) {
             throw invalid("请选择关键词创作、续写、扩写或赏析。");
         }
+        if (input.excludeLowerLines() != null && (!"CONTINUE".equals(input.mode())
+                || input.excludeLowerLines().size() > 10 || input.excludeLowerLines().stream().anyMatch(line -> line == null || line.length() > 1024)))
+            throw invalid("换组最多可排除上一组的十条下联。");
         // 赏析直接解读原联文，无需音韵参数，也不会进入生成候选的格律校验。
         if ("ANALYZE".equals(input.mode())) {
             if (missingLine(input.upperLine()) || missingLine(input.lowerLine())) throw invalid("赏析需要完整的上下联。");
@@ -116,16 +119,16 @@ public class CreationJobs {
     }
 
     public record Input(String mode, List<String> keywords, String theme, String rhymeStandard, String coupletType,
-                        String upperLine, String lowerLine) {
+                        String upperLine, String lowerLine, List<String> excludeLowerLines) {
         Input normalized() {
             return switch (mode) {
-                case "ANALYZE" -> new Input(mode, null, null, null, null, upperLine, lowerLine);
+                case "ANALYZE" -> new Input(mode, null, null, null, null, upperLine, lowerLine, null);
                 case "CONTINUE" -> new Input(mode, null, null, rhymeStandard,
-                        coupletType == null ? "NORMAL" : coupletType, upperLine, null);
+                        coupletType == null ? "NORMAL" : coupletType, upperLine, null, excludeLowerLines);
                 case "EXPAND" -> new Input(mode, null, null, rhymeStandard,
-                        coupletType == null ? "NORMAL" : coupletType, upperLine, lowerLine);
+                        coupletType == null ? "NORMAL" : coupletType, upperLine, lowerLine, null);
                 default -> new Input(mode, keywords.stream().map(String::strip).distinct().toList(), theme, rhymeStandard,
-                        coupletType == null ? "NORMAL" : coupletType, null, null);
+                        coupletType == null ? "NORMAL" : coupletType, null, null, null);
             };
         }
     }

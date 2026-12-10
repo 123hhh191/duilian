@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class CoupletCheck {
-    public static final String VERSION = "couplet-seven-elements-v1";
+    public static final String VERSION = "couplet-graded-v2";
     private final RhymeLexicon lexicon;
 
     public CoupletCheck(RhymeLexicon lexicon) { this.lexicon = lexicon; }
@@ -17,9 +17,10 @@ public class CoupletCheck {
     // 保留分句边界，按 Unicode 码点统计汉字，标点和空白不计入字数。
     public Verse shape(String text) {
         var clauses = new ArrayList<int[]>();
-        for (String clause : text.strip().split("[，,。；;！？!?\\r\\n]+")) {
+        for (String clause : text.strip().split("[\\p{P}\\r\\n]+")) {
             int[] characters = clause.codePoints().filter(codePoint -> !Character.isWhitespace(codePoint)).toArray();
-            if (characters.length == 0 || characters.length > 120) return null;
+            if (characters.length == 0) continue;
+            if (characters.length > 120) return null;
             for (int character : characters) {
                 if (Character.UnicodeScript.of(character) != Character.UnicodeScript.HAN) return null;
             }
@@ -47,6 +48,19 @@ public class CoupletCheck {
             }
         }
         return result;
+    }
+
+    enum Match { STRICT, STRUCTURE, CLAUSES, LENGTH }
+
+    // 返回可证明的最高等级。没有审校结果时只依赖本地汉字计数和分句边界。
+    Match grade(Verse upper, Verse lower, String standard, String type, JsonNode review) {
+        if (upper == null || lower == null || upper.length() != lower.length()) return null;
+        if (!balanced(upper, lower)) return Match.LENGTH;
+        if (review == null) return Match.CLAUSES;
+        if (validate(upper, lower, standard, type, review) == null) return Match.STRICT;
+        if (isTrue(review, "wordClass") && isTrue(review, "structure")
+                && ("WUQING".equals(type) || isTrue(review, "related"))) return Match.STRUCTURE;
+        return Match.CLAUSES;
     }
 
     public String validate(Verse upper, Verse lower, String standard, String type, JsonNode review) {

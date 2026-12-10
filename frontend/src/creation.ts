@@ -2,14 +2,15 @@ import { api, ApiError } from './api'
 import type { RhymeStandard } from './works'
 
 export type CoupletType = 'NORMAL' | 'WUQING'
-export type GeneratedCouplet = { upperLine: string; lowerLine: string }
+export const matchLabels = { STRICT: "完整格律", STRUCTURE: "词性与结构相应", CLAUSES: "分句等长", LENGTH: "总字数相等" } as const
+export type GeneratedCouplet = { matchLevel?: keyof typeof matchLabels; upperLine: string; lowerLine: string }
 export type Appreciation = { theme: string; imagery: string; technique: string }
 export type Expansion = { groups: { longer: GeneratedCouplet[]; richer: GeneratedCouplet[] } }
 
 type RhymeOptions = { rhymeStandard: RhymeStandard; coupletType?: CoupletType }
 type Requests = {
   KEYWORDS: RhymeOptions & { keywords: string[]; theme?: string }
-  CONTINUE: RhymeOptions & { upperLine: string }
+  CONTINUE: RhymeOptions & { upperLine: string; excludeLowerLines?: string[] }
   EXPAND: RhymeOptions & { upperLine: string; lowerLine?: string }
   ANALYZE: { upperLine: string; lowerLine: string }
 }

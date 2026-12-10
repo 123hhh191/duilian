@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -57,6 +58,18 @@ class CoupletCheckTest {
         rejects(MODERN_UPPER, MODERN_LOWER, MODERN, review, "内容关联");
         assertNull(validate(MODERN_UPPER, MODERN_LOWER, MODERN, "WUQING", review));
         assertTrue(validate(MODERN_UPPER, "暮雨洗青涧", MODERN, "WUQING", review).contains("第 5 字"));
+    }
+
+    @Test
+    void relaxedGradesAlwaysRequireEqualHanCounts() throws Exception {
+        var top = check.shape(MODERN_UPPER);
+        var lower = check.shape(MODERN_LOWER);
+        var review = assessment("[[2,1,2]]", true);
+        assertEquals(CoupletCheck.Match.STRICT, check.grade(top, lower, MODERN, "NORMAL", review));
+        assertEquals(CoupletCheck.Match.STRUCTURE, check.grade(top, check.shape("暮雨洗青涧"), MODERN, "NORMAL", review));
+        assertEquals(CoupletCheck.Match.CLAUSES, check.grade(top, lower, MODERN, "NORMAL", null));
+        assertEquals(CoupletCheck.Match.LENGTH, check.grade(top, check.shape("暮雨，洗青山"), MODERN, "NORMAL", null));
+        assertNull(check.grade(top, check.shape("暮雨洗山"), MODERN, "NORMAL", review));
     }
 
     private static ObjectNode oldReview() throws Exception {
