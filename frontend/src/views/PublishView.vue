@@ -3,7 +3,8 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import CoupletArtwork from '../components/CoupletArtwork.vue'
 import { readDraft, themes, type CoupletDraft } from '../couplets'
-import { api } from '../api'
+import { api, ApiError } from '../api'
+import { createAndWait, creationMessage, type Appreciation, type CoupletType, type Expansion, type GeneratedCouplet } from '../creation'
 import type { RhymeStandard, Work } from '../works'
 
 const route = useRoute()
@@ -16,12 +17,10 @@ const saving = ref(false)
 const topic = ref('')
 const keywords = ref('')
 const rhymeStandard = ref<RhymeStandard>('PINGSHUI')
-const coupletType = ref<'NORMAL' | 'WUQING'>('NORMAL')
+const coupletType = ref<CoupletType>('NORMAL')
 const legacyDraft = ref(readDraft())
-type GeneratedCouplet = { upperLine: string; lowerLine: string }
-type Appreciation = { theme: string; imagery: string; technique: string }
-type Job<T> = { status: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'; result: T | null; failure: { detail: string } | null }
 const generated = ref<GeneratedCouplet[]>([])
+watch([rhymeStandard, coupletType], () => { generated.value = [] })
 const keywordLoading = ref(false)
 const keywordError = ref('')
 let keywordRequest: AbortController | undefined
@@ -51,13 +50,15 @@ const aiModes = [
 ] as const
 const visibleAiModes = aiModes.filter(mode => mode.id !== 'title' || import.meta.env.DEV)
 type AiMode = typeof aiModes[number]['id']
-type Suggestion = { group?: string; title?: string; upper?: string; lower?: string }
+type Suggestion = { title?: string; upper?: string; lower?: string }
 const aiMode = ref<AiMode>('complete')
 const selectedMode = computed(() => aiModes.find(({ id }) => id === aiMode.value) ?? aiModes[0])
 const aiDialog = ref<HTMLDialogElement | null>(null)
 const aiLoading = ref(false)
 const aiError = ref('')
 const suggestions = ref<Suggestion[]>([])
+const expansion = ref<Expansion>()
+const expansionSections = [{ key: 'longer', title: '增加字数' }, { key: 'richer', title: '丰富表达' }] as const
 const appreciation = ref<Appreciation>()
 let aiRequest: AbortController | undefined
 
@@ -70,7 +71,8 @@ async function edit(field: Field) {
 }
 
 function applyEdit() {
-  draft.value[activeField.value] = fieldValue.value.trim()
+  const field = activeField.value
+  draft.value[field] = field === 'upper' || field === 'lower' ? fieldValue.value : fieldValue.value.trim()
   message.value = ''
   editDialog.value?.close()
 }
@@ -97,6 +99,13 @@ async function saveDraft() {
 
 watch(() => route.query.workId, async (id, previous, onCleanup) => {
   if (id === savedWork.value?.id) return
+  closeAi()
+  aiDialog.value?.close()
+  keywordRequest?.abort()
+  keywordRequest = undefined
+  keywordLoading.value = false
+  generated.value = []
+  keywordError.value = ''
   savedWork.value = undefined
   draft.value = blankDraft()
   message.value = ''
@@ -131,28 +140,16 @@ async function generateKeywords() {
   generated.value = []
   keywordLoading.value = true
   try {
-    const result = await creation<{ couplets: GeneratedCouplet[] }>({
+    const result = await createAndWait({
       mode: 'KEYWORDS', keywords: tokens, ...(topic.value ? { theme: topic.value } : {}),
       rhymeStandard: rhymeStandard.value, coupletType: coupletType.value,
     }, request.signal)
     if (!request.signal.aborted) generated.value = result.couplets
   } catch (cause) {
-    if (!request.signal.aborted) keywordError.value = cause instanceof Error ? cause.message : '生成失败。'
+    if (!request.signal.aborted) keywordError.value = creationMessage(cause)
   } finally {
     if (keywordRequest === request) keywordLoading.value = false
   }
-}
-
-async function creation<T>(body: unknown, signal: AbortSignal): Promise<T> {
-  const task = await api<{ jobId: string }>('/creation/jobs', 'POST', body, signal)
-  for (let attempt = 0; attempt < 180; attempt++) {
-    signal.throwIfAborted()
-    const job = await api<Job<T>>('/creation/jobs/' + task.jobId, 'GET', undefined, signal)
-    if (job.status === 'SUCCEEDED' && job.result) return job.result
-    if (job.status === 'FAILED') throw new Error(job.failure?.detail || '生成失败。')
-    await new Promise(resolve => window.setTimeout(resolve, 1500))
-  }
-  throw new Error('任务尚未完成，请稍后重试。')
 }
 
 function canRunAi() {
@@ -165,6 +162,7 @@ function canRunAi() {
 async function generateSuggestion() {
   aiError.value = ''
   suggestions.value = []
+  expansion.value = undefined
   appreciation.value = undefined
   aiDialog.value?.showModal()
   if (!canRunAi()) {
@@ -182,49 +180,35 @@ async function generateSuggestion() {
     const bottom = draft.value.lower
     const rules = { rhymeStandard: rhymeStandard.value, coupletType: coupletType.value }
     if (mode === 'complete') {
-      const result = await creation<{ couplets: GeneratedCouplet[] }>({ mode: 'CONTINUE', upperLine: top, ...rules }, request.signal)
+      const result = await createAndWait({ mode: 'CONTINUE', upperLine: top, ...rules }, request.signal)
       if (!request.signal.aborted) suggestions.value = result.couplets.map(couplet => ({ lower: couplet.lowerLine }))
       return
     }
     if (mode === 'expand') {
-      const result = await creation<{ groups: { longer: GeneratedCouplet[]; richer: GeneratedCouplet[] } }>({
+      const result = await createAndWait({
         mode: 'EXPAND', upperLine: top, ...(bottom.trim() ? { lowerLine: bottom } : {}), ...rules,
       }, request.signal)
-      if (!request.signal.aborted) suggestions.value = [
-        ...result.groups.longer.map(couplet => ({ group: '增加字数', upper: couplet.upperLine, lower: couplet.lowerLine })),
-        ...result.groups.richer.map(couplet => ({ group: '丰富表达', upper: couplet.upperLine, lower: couplet.lowerLine })),
-      ]
+      if (!request.signal.aborted) expansion.value = result
       return
     }
     if (mode === 'analyze') {
-      const result = await creation<Appreciation>({ mode: 'ANALYZE', upperLine: top, lowerLine: bottom }, request.signal)
+      const result = await createAndWait({ mode: 'ANALYZE', upperLine: top, lowerLine: bottom }, request.signal)
       if (!request.signal.aborted) appreciation.value = result
       return
     }
-    const response = await fetch('/api/v1/creation/suggestions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: request.signal,
-      body: JSON.stringify({
-        mode: aiMode.value,
-        title: draft.value.title,
-        upper: draft.value.upper,
-        lower: draft.value.lower,
-        description: draft.value.description,
-      }),
-    })
-    if (response.status === 404 || response.status === 405) {
-      throw new Error('当前后端尚未启用 AI 创作服务。')
-    }
-    const result: { suggestions?: Suggestion[]; detail?: string } = await response.json()
-    if (!response.ok) throw new Error(result.detail || 'AI 服务暂不可用，请稍后重试。')
+    const result = await api<{ suggestions?: Suggestion[] }>('/creation/suggestions', 'POST', {
+      mode: 'title',
+      title: draft.value.title,
+      upper: draft.value.upper,
+      lower: draft.value.lower,
+      description: draft.value.description,
+    }, request.signal)
     if (!result.suggestions?.length) throw new Error('没有收到 AI 建议，请重试。')
     if (!request.signal.aborted) suggestions.value = result.suggestions
   } catch (error) {
     if (!request.signal.aborted) {
-      aiError.value = error instanceof Error && !(error instanceof TypeError || error instanceof SyntaxError)
-        ? error.message
-        : 'AI 服务暂不可用，请稍后重试。'
+      aiError.value = error instanceof ApiError && (error.status === 404 || error.status === 405)
+        ? '生成标题只在启用本地原型的后端可用。' : creationMessage(error)
     }
   } finally {
     if (aiRequest === request) {
@@ -358,9 +342,18 @@ onUnmounted(() => { closeAi(); keywordRequest?.abort() })
         <div><dt>意象</dt><dd>{{ appreciation.imagery }}</dd></div>
         <div><dt>表达手法</dt><dd>{{ appreciation.technique }}</dd></div>
       </dl>
+      <div v-else-if="expansion" class="ai-results">
+        <section v-for="group in expansionSections" :key="group.key" :aria-label="group.title">
+          <h3>{{ group.title }}</h3>
+          <article v-for="(couplet, index) in expansion.groups[group.key]" :key="index" class="ai-result">
+            <p>上联　{{ couplet.upperLine }}</p>
+            <p>下联　{{ couplet.lowerLine }}</p>
+            <button type="button" class="primary-button" @click="useSuggestion({ upper: couplet.upperLine, lower: couplet.lowerLine })">采用建议</button>
+          </article>
+        </section>
+      </div>
       <div v-else class="ai-results">
         <article v-for="(suggestion, index) in suggestions" :key="index" class="ai-result">
-          <h3 v-if="suggestion.group">{{ suggestion.group }}</h3>
           <p v-if="suggestion.title">标题　{{ suggestion.title }}</p>
           <p v-if="suggestion.upper">上联　{{ suggestion.upper }}</p>
           <p v-if="suggestion.lower">下联　{{ suggestion.lower }}</p>

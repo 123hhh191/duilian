@@ -43,7 +43,8 @@ public class CreationWorker {
             """;
     private static final String CONTINUE = """
             按输入 JSON 给定的上联续写至多六条候选下联。上联由系统保留，你只负责下联。
-            返回 JSON 对象 {"couplets":[{"lowerLine":"下联正文"}]}。候选下联字数、分句、词性、句法结构和节奏须与原上联相当。
+            返回 JSON 对象 {"couplets":[{"lowerLine":"下联正文"}]}，数组字段名为 couplets。
+            候选下联字数、分句、词性、句法结构和节奏须与原上联相当。
             下联末字必须和原上联同部。endingOptions 给出原末字可用词义与可选下联韵脚，可从合语境的选项中挑选。
             平水韵的整联末字可同平或同仄，其他对应关键点平仄相反。中华新韵要求末字上仄下平。
             普通对要求上下联内容相关，无情对允许语义无关但对仗仍须工整。下联的意象或气势不弱于上联。
@@ -181,7 +182,7 @@ public class CreationWorker {
                 if (endings.isEmpty()) return candidates;
                 var request = json.valueToTree(Map.of("input", input, "endingOptions", endings));
                 var response = model.complete(CONTINUE, request.toString(), maxTokens);
-                readCandidates(response.path("couplets"), candidates, "couplets", 0, input.upperLine(), 0);
+                readCandidates(coupletRows(response), candidates, "couplets", 0, input.upperLine(), 0);
             }
             case "EXPAND" -> {
                 int upperLength = check.shape(input.upperLine()).length();
@@ -193,8 +194,7 @@ public class CreationWorker {
             }
             default -> {
                 var generated = model.complete(GENERATE + standardPrompt, original, maxTokens);
-                readCandidates(generated.has("couplets") ? generated.path("couplets") : generated.path("couplet"),
-                        candidates, "couplets", 0, null, 0);
+                readCandidates(coupletRows(generated), candidates, "couplets", 0, null, 0);
             }
         }
         return candidates;
@@ -210,8 +210,12 @@ public class CreationWorker {
                 + targetLength + " 个汉字。" + lengthInstruction(targetLength) + " 输出前逐联检查字数。";
         var request = json.valueToTree(Map.of("source", input, "baseLength", base, "targetLength", targetLength, "group", task));
         var response = model.complete(instruction, request.toString(), maxTokens);
-        readCandidates(response.has("couplets") ? response.path("couplets") : response.path("couplet"),
-                candidates, group, offset, null, base);
+        readCandidates(coupletRows(response), candidates, group, offset, null, base);
+    }
+
+    static JsonNode coupletRows(JsonNode response) {
+        // 模型偶尔使用单数键，解析后仍由同一套候选校验和响应契约处理。
+        return response.has("couplets") ? response.path("couplets") : response.path("couplet");
     }
 
     private static String lengthInstruction(int length) {
