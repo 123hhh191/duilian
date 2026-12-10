@@ -61,7 +61,7 @@ async function logout() {
       </div>
     </aside>
     <main class="main-content">
-      <RouterView />
+      <RouterView :key="route.name === 'author' ? route.path : undefined" />
     </main>
   </div>
 </template>

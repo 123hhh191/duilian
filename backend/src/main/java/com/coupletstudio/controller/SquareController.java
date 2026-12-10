@@ -29,6 +29,17 @@ public class SquareController {
         return square.connections(actor(principal), type, query, after, limit);
     }
 
+    @GetMapping("/authors/{authorId}")
+    Square.AuthorProfile author(Principal principal, @PathVariable long authorId) {
+        return square.authorProfile(actor(principal), authorId);
+    }
+
+    @GetMapping("/authors/{authorId}/works")
+    Square.Page<Square.Work> authorWorks(Principal principal, @PathVariable long authorId,
+            @RequestParam(required = false) String cursor, @RequestParam(required = false) Integer limit) {
+        return square.authorWorks(actor(principal), authorId, cursor, limit);
+    }
+
     @GetMapping("/profile/stats")
     Square.ProfileStats profileStats(Principal principal) {
         return square.profileStats(actor(principal));

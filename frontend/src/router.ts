@@ -14,6 +14,7 @@ export const router = createRouter({
     { path: '/admin/login', name: 'admin-login', component: LoginView, meta: { publicPage: true } },
     { path: '/app', name: 'app', component: SquareView },
     { path: '/app/publish', name: 'publish', component: PublishView },
+    { path: '/app/authors/:id', name: 'author', component: () => import('./views/AuthorView.vue') },
     { path: '/app/me', name: 'profile', component: ProfileView },
     {
       path: '/admin',
@@ -43,6 +44,7 @@ router.beforeEach(async to => {
   try {
     const account = await auth.current()
     if (account.role === expectedRole) {
+      if (to.name === 'author' && to.params.id === account.id) return { name: 'profile' }
       to.meta.account = account
       return true
     }

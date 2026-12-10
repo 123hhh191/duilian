@@ -154,8 +154,10 @@ function downloadArtwork() {
       <section class="square-detail-info">
         <div class="square-detail-scroll">
           <header class="square-detail-header">
-            <AuthorAvatar :author="work.author" />
+            <RouterLink class="author-entry" :to="{ name: 'author', params: { id: work.author.id } }" @click="dialog?.close()">
+              <AuthorAvatar :author="work.author" />
             <strong class="detail-author">{{ work.author.nickname || work.author.loginName }}</strong>
+            </RouterLink>
             <button v-if="work.author.id !== actor" type="button" class="follow-button" :disabled="busy"
               :aria-pressed="work.author.followedByMe" :title="work.author.followedByMe ? '取消关注' : '关注作者'"
               @click="toggleFollow">{{ work.author.followedByMe ? '已关注' : '＋ 关注' }}</button>

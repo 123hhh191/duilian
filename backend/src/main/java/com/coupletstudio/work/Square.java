@@ -50,6 +50,30 @@ public class Square {
         return square.profileStats(actor);
     }
 
+    public record AuthorIdentity(String id, String loginName, String nickname, String avatarUrl,
+                                 boolean followedByMe, boolean followsMe) {}
+    public record AuthorProfile(AuthorIdentity author, ProfileStats stats) {}
+
+    @Transactional(readOnly = true)
+    public AuthorProfile authorProfile(long actor, long author) {
+        var identity = square.publicAuthor(actor, author).orElseThrow(() ->
+                new ApiException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "用户主页不可用。"));
+        return new AuthorProfile(identity, profileStats(author));
+    }
+
+    public Page<Work> authorWorks(long actor, long author, String cursor, Integer limit) {
+        var scope = "author:works:" + author;
+        var start = boundary(scope, cursor);
+        int count = Cursors.pageSize(limit);
+        var rows = square.authorWorks(actor, author, start.time(), start.id(), count + 1);
+        String next = null;
+        if (rows.size() > count) {
+            var last = rows.get(count - 1);
+            next = cursor(scope, last.publishedAt(), last.id());
+        }
+        return new Page<>(rows.stream().limit(count).map(Work::from).toList(), next);
+    }
+
     public enum Feed { ALL, PUBLISHED, LIKED }
 
     public enum Order { TOP, LATEST, LIKES, COMMENTS }

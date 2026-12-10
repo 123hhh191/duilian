@@ -163,10 +163,12 @@ onUnmounted(() => { window.clearInterval(clock); pending?.abort(); window.remove
           <span class="work-meta"><strong>{{ work.title || '未命名对联' }}</strong><small v-if="work.squareCategory">{{ work.squareCategory }}</small></span>
         </button>
         <div class="card-byline">
+          <RouterLink class="author-entry" :to="{ name: 'author', params: { id: work.author.id } }">
           <AuthorAvatar :author="work.author" />
           <div class="byline-text"><span>{{ work.author.nickname || work.author.loginName }}</span>
             <time :datetime="work.publishedAt" :title="fullTime.format(new Date(work.publishedAt))">{{ publishedLabel(work.publishedAt) }}</time>
           </div>
+          </RouterLink>
           <button type="button" class="card-like" :aria-label="(work.likedByMe ? '取消点赞' : '点赞') + '，' + work.likeCount + '个赞'"
             :aria-pressed="work.likedByMe" :disabled="liking.has(work.id)" @click="toggleLike(work)">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 20.5 3.9 12.4C-1 7.2 6.7 0 12 6.8 17.3 0 25 7.2 20.1 12.4Z"/></svg>

@@ -25,6 +25,7 @@ const loading = ref(false)
 const error = ref('')
 const selected = ref('')
 const preview = ref<InstanceType<typeof PngPreview>>()
+const deleteError = ref('')
 const downloading = ref('')
 const downloadError = ref('')
 interface ProfileStats {
@@ -81,6 +82,7 @@ watch(active, () => {
   next.value = null
   selected.value = ''
   downloadError.value = ''
+  deleteError.value = ''
   load()
 }, { immediate: true })
 
@@ -92,6 +94,28 @@ function closeDetail() {
   loadStats()
   selected.value = ''
   if (active.value.id === 'liked') works.value = works.value.filter(item => item.likedByMe)
+}
+const deleting = ref(false)
+async function deleteDraft(work: Work) {
+  if (deleting.value) return
+  const title = work.title || '未命名对联'
+  const question = work.publication.visible
+    ? '删除《' + title + '》的草稿修改？公开版本将保留。'
+    : '确定删除草稿《' + title + '》？'
+  if (!window.confirm(question)) return
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    await api('/works/' + work.id + '/draft?draftVersion=' + encodeURIComponent(work.draftVersion), 'DELETE')
+    if (active.value.id === 'drafts') {
+      drafts.value = drafts.value.filter(item => item.id !== work.id)
+      await load()
+    }
+  } catch (cause) {
+    deleteError.value = cause instanceof Error ? cause.message : '草稿删除失败'
+  } finally {
+    deleting.value = false
+  }
 }
 async function download(work: Work) {
   downloading.value = work.id
@@ -135,17 +159,21 @@ async function download(work: Work) {
         <RouterLink v-if="active.id === 'published'" :to="{ name: 'publish', query: { workId: work.id } }">编辑作品</RouterLink>
       </article>
       <article v-for="work in drafts" :key="work.id">
-        <GalleryCover :work="work" />
+        <RouterLink class="draft-cover" :to="{ name: 'publish', query: { workId: work.id } }"
+          :aria-label="'继续编辑《' + (work.title || '未命名对联') + '》'" title="点击继续编辑">
+          <GalleryCover :work="work" />
+        </RouterLink>
         <strong>{{ work.title || '未命名对联' }}</strong>
         <p v-if="work.description">{{ work.description }}</p>
         <div class="actions">
-          <RouterLink :to="{ name: 'publish', query: { workId: work.id } }">继续编辑</RouterLink>
           <button @click="preview?.open(signal => apiPng('/works/' + work.id + '/preview', 'GET', undefined, signal))">图片预览</button>
           <button :disabled="!!downloading" @click="download(work)">下载 PNG</button>
+          <button type="button" class="delete-draft" :disabled="deleting" @click="deleteDraft(work)">删除草稿</button>
         </div>
       </article>
     </div>
     <p v-if="error" role="alert">{{ error }} <button class="secondary-button" @click="load(next ?? undefined)">重试</button></p>
+    <p v-if="deleteError && active.id === 'drafts'" role="alert">{{ deleteError }} <button class="quiet-button" @click="load()">刷新草稿</button></p>
     <p v-if="downloadError" role="alert">{{ downloadError }}</p>
     <p v-if="loading" role="status">正在读取作品…</p>
     <div v-else-if="!error && !works.length && !drafts.length && !next" class="blank">
@@ -160,6 +188,8 @@ async function download(work: Work) {
 </template>
 
 <style scoped>
+.draft-cover { display:block; border-radius:5px; }
+.draft-cover:hover { filter:brightness(1.05); }
 .identity { display:flex; align-items:center; gap:24px; position:relative; isolation:isolate; overflow:hidden; padding:48px 36px; border-radius:16px; background:linear-gradient(110deg,#322722,#322321 58%,#593328); border:1px solid #4e3931; }
 .identity::after { content:''; position:absolute; z-index:-1; width:350px; height:350px; border:1px solid #765045; border-radius:50%; right:7%; top:-260px; box-shadow:0 0 0 24px #55362b,0 0 0 25px #70483b,0 0 0 52px #503126,0 0 0 53px #654135; }
 .portrait { display:grid; place-items:center; flex:none; width:86px; aspect-ratio:1; border-radius:50%; background:#596559; color:#fff0ce; border:3px solid #dbcbb675; font:600 2.5rem var(--display); }
@@ -190,6 +220,7 @@ async function download(work: Work) {
 .blank { display:grid; justify-items:center; gap:14px; padding:64px 0; }
 .blank h2 { margin:0; font-size:1rem; font-weight:500; color:var(--muted); }
 .paper-mark { display:grid; place-items:center; width:50px; height:60px; border:1px solid #79554a; color:#bc8a72; border-radius:5px; font:1.65rem var(--display); transform:rotate(-6deg); }
+.actions .delete-draft { margin-left:auto; color:#efa294; }
 </style>
 
 

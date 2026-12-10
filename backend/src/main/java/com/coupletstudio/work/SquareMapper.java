@@ -24,6 +24,14 @@ public interface SquareMapper {
             """)
     Square.ProfileStats profileStats(@Param("actor") long actor);
 
+    @Select("""
+            SELECT a.id, a.login_name, COALESCE(NULLIF(a.nickname,''),a.login_name) AS nickname, a.avatar_url,
+              EXISTS(SELECT 1 FROM account_follow WHERE follower_id=#{actor} AND followed_id=a.id) AS followed_by_me,
+              EXISTS(SELECT 1 FROM account_follow WHERE follower_id=a.id AND followed_id=#{actor}) AS follows_me
+            FROM account a WHERE a.id=#{author} AND a.role='USER' AND a.status='ACTIVE'
+            """)
+    Optional<Square.AuthorIdentity> publicAuthor(@Param("actor") long actor, @Param("author") long author);
+
     record PersonRow(long id, String loginName, String nickname, String avatarUrl) {}
 
     @Select({"<script>", "SELECT a.id, a.login_name, COALESCE(NULLIF(a.nickname,''), a.login_name) AS nickname, a.avatar_url",
@@ -81,6 +89,14 @@ public interface SquareMapper {
                        @Param("templateCode") String templateCode, @Param("term") String term, @Param("order") Square.Order order,
                        @Param("score") long score, @Param("before") LocalDateTime before,
                        @Param("beforeId") Long beforeId, @Param("limit") int limit);
+
+    @Select({"<script>", CARD, VISIBLE, "AND w.author_id=#{author} AND a.role='USER' AND a.status='ACTIVE'",
+            "<if test='before != null'>AND (w.published_at &lt; #{before} OR",
+            "(w.published_at=#{before} AND w.id &lt; #{beforeId}))</if>",
+            "ORDER BY w.published_at DESC,w.id DESC LIMIT #{limit}", "</script>"})
+    List<WorkRow> authorWorks(@Param("actor") long actor, @Param("author") long author,
+                              @Param("before") LocalDateTime before, @Param("beforeId") Long beforeId,
+                              @Param("limit") int limit);
 
     @Select(CARD + VISIBLE + " AND w.id = #{work}")
     Optional<WorkRow> visible(@Param("actor") long actor, @Param("work") long work);

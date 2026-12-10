@@ -65,10 +65,23 @@ public class PersonalWorks {
                     && drafts.findOwned(author, id).orElseThrow(PersonalWorks::missing).textCheckedAt() == null)
                 throw versionConflict();
             Long templateVersion = templates.resolveForSave(input.templateVersionId(), before.templateVersionId());
-            BigInteger version = before.revisionNo().add(BigInteger.ONE);
+            BigInteger version = drafts.latestRevisionNumber(id).add(BigInteger.ONE);
             long revision = saveRevision(id, version, input, templateVersion, category);
             publications.exposeEditedRevision(locked, revision, version);
             return get(author, id);
+        });
+    }
+
+    public void deleteDraft(long author, long id, String version) {
+        transactions.executeWithoutResult(status -> {
+            var locked = publications.lockOwned(author, id);
+            if (locked.draftRevisionId() == null) return;
+            var current = drafts.findOwned(author, id).orElseThrow(PersonalWorks::missing);
+            Publications.requireVersion(current, version);
+            Long published = locked.publicSubmissionId() == null ? null
+                    : drafts.publishedRevision(id, locked.publicSubmissionId());
+            if (locked.draftRevisionId().equals(published)) throw versionConflict();
+            drafts.setRevision(id, published);
         });
     }
 

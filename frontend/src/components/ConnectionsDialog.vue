@@ -65,8 +65,10 @@ onUnmounted(() => pending?.abort())
       <div class="people-list" :aria-busy="loading">
         <ul v-if="items.length">
           <li v-for="person in items" :key="person.id">
-            <AuthorAvatar :author="person" />
+            <RouterLink class="person-link" :to="{ name: 'author', params: { id: person.id } }">
+              <AuthorAvatar :author="person" />
             <div><strong>{{ person.nickname || person.loginName }}</strong><small>联集号 · {{ person.id }}</small></div>
+            </RouterLink>
           </li>
         </ul>
         <p v-if="error" role="alert">{{ error }} <button class="quiet-button" @click="load(next ?? undefined)">重试</button></p>
@@ -90,6 +92,8 @@ header { position:relative; display:flex; justify-content:center; gap:30px; bord
 .search { padding:16px 20px 8px; }
 .search input { padding:10px 16px; width:100%; border:1px solid var(--edge); border-radius:24px; background:#2c2c30; color:inherit; }
 .people-list { overflow:auto; padding:0 20px 20px; }
+.person-link { display:flex; align-items:center; gap:13px; width:100%; color:inherit; text-decoration:none; }
+.person-link:hover strong { color:var(--accent); }
 .people-list ul { margin:0; padding:0; list-style:none; }
 .people-list li { display:flex; align-items:center; gap:13px; padding:12px 0; }
 .people-list .author-avatar { width:44px; height:44px; }

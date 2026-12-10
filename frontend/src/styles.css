@@ -337,3 +337,4 @@ h2 { font-size: 1.15rem; }
   .media-arrow { width: 30px; height: 30px; }
 }
 
+.author-entry { display:inline-flex; align-items:center; gap:10px; min-width:0; color:inherit; text-decoration:none; } .author-entry:hover strong,.author-entry:hover .byline-text span { color:var(--accent); } .square-detail-header .author-entry { margin-right:auto; }

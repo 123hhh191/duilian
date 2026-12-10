@@ -40,6 +40,12 @@ public class PersonalWorksController {
         return works.get(accounts.activeId(principal.getName()), workId);
     }
 
+    @DeleteMapping("/{workId}/draft")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void deleteDraft(Principal principal, @PathVariable long workId, @RequestParam String draftVersion) {
+        works.deleteDraft(accounts.activeId(principal.getName()), workId, draftVersion);
+    }
+
     @PutMapping("/{workId}")
     PersonalWorks.View update(Principal principal, @PathVariable long workId, @Valid @RequestBody PersonalWorks.WorkInput input) {
         return works.update(accounts.activeId(principal.getName()), workId, input);

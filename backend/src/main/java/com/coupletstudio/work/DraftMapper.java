@@ -51,8 +51,14 @@ public interface DraftMapper {
                         @Param("input") PersonalWorks.WorkInput input, @Param("templateVersion") Long templateVersion,
                         @Param("category") WorkTags category, @Param("key") GeneratedId key);
 
+    @Select("SELECT revision_id FROM work_submission WHERE work_id=#{id} AND id=#{submission}")
+    long publishedRevision(@Param("id") long id, @Param("submission") long submission);
+
+    @Select("SELECT MAX(revision_no) FROM work_revision WHERE work_id=#{id}")
+    BigInteger latestRevisionNumber(long id);
+
     @Update("UPDATE work SET draft_revision_id = #{revision}, updated_at = CURRENT_TIMESTAMP(6) WHERE id = #{id}")
-    void setRevision(@Param("id") long id, @Param("revision") long revision);
+    void setRevision(@Param("id") long id, @Param("revision") Long revision);
 
     @Update("UPDATE work_revision SET text_checked_at = CURRENT_TIMESTAMP(6), square_category = #{category.topic}, square_meaning=#{category.meaning}, square_animal=#{category.animal}, square_form=#{category.form} WHERE id = #{revision}")
     void noteChecked(@Param("revision") long revision, @Param("category") WorkTags category);
