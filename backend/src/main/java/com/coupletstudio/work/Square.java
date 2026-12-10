@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/** 读取公开作品和个人互动信息，并处理关注、点赞及评论。 */
 @Service
 public class Square {
     private final SquareMapper square;
@@ -53,6 +54,7 @@ public class Square {
 
     public enum Order { TOP, LATEST, LIKES, COMMENTS }
 
+    /** 将搜索词和筛选条件绑定到游标范围，防止沿用其他查询的排序位置。 */
     public Page<Work> list(long actor, String cursor, Integer limit, Feed feed, WorkCategory category,
                            WorkTags.Meaning meaning, WorkTags.Form form, WorkTags.Animal animal, Order order, String query) {
         String term = query.strip();

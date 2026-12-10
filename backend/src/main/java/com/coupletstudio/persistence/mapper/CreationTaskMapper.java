@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 按任务编号读取创作输入、所用模型版本及执行结果。 */
 @Mapper
 public interface CreationTaskMapper {
     @Select("""

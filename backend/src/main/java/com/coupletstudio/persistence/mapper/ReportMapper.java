@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 按编号读取举报目标、处理状态和结案信息。 */
 @Mapper
 public interface ReportMapper {
     @Select("""

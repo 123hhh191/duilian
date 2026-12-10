@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 读取投稿对应的作品修订、发布轮次和审核状态。 */
 @Mapper
 public interface WorkSubmissionMapper {
     @Select("""

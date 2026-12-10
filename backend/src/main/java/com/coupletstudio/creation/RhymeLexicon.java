@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
+/** 从项目内的韵书资源加载读音和韵部，为平水韵和中华新韵提供查询。 */
 @Component
 public class RhymeLexicon {
     public static final String VERSION = "pingshui-ff0e9c13+new-rhyme-pinyin-0.16.0";

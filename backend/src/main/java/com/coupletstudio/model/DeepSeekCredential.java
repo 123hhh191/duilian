@@ -38,6 +38,7 @@ public class DeepSeekCredential {
         masterFile = legacyFile.resolveSibling(legacyFile.getFileName() + ".master");
     }
 
+    /** 启动时从数据库恢复凭据缓存；持久部署升级时，验证新密文能还原旧值后移除旧凭据文件。 */
     @PostConstruct
     public synchronized void initialize() throws IOException {
         byte[] stored = db.queryForObject("SELECT ciphertext FROM deepseek_credential WHERE id=1", byte[].class);
@@ -78,6 +79,7 @@ public class DeepSeekCredential {
     public String source() { return unreadable ? "ERROR" : cached.isEmpty() ? "NONE" : "ADMIN"; }
     String resolve() { return cached; }
 
+    /** 使用新的随机数加密每次提交的密钥，持久化成功后再替换模型请求使用的缓存。 */
     public synchronized void save(String value) {
         if (value == null || !value.matches("[!-~]{1,1024}"))
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "请输入有效的 API Key，不能包含空格或换行。");

@@ -37,6 +37,7 @@ public class SquareController {
     @GetMapping("/square/categories")
     WorkCategory[] categories() { return WorkCategory.values(); }
 
+    /** 按公开范围、标签及搜索词分页返回广场卡片，后续页沿用同一组筛选条件。 */
     @GetMapping("/square/works")
     Square.Page<Square.Work> list(Principal principal, @RequestParam(required = false) String cursor,
                                  @RequestParam(required = false) Integer limit,

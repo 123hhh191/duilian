@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/** 校验创作输入并在入队时记录模型版本，按登录账号限制任务结果的读取范围。 */
 @Service
 public class CreationJobs {
     static final String PROMPT_VERSION = "keywords-deepseek-v2";

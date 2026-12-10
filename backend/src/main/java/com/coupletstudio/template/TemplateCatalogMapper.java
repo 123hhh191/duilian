@@ -13,6 +13,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+/** 读取生肖与当前底图版本的关联，维护版本目录及模板启用状态。 */
 @Mapper
 public interface TemplateCatalogMapper {
     String CATALOG = "SELECT z.id AS template_id, z.zodiac_code, z.enabled, z.current_version_id, "

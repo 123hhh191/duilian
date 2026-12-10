@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 读取评论及其所属作品、发布轮次和删除状态。 */
 @Mapper
 public interface CommentMapper {
     @Select("""

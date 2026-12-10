@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 读取单次审核尝试的结果及其所属任务。 */
 @Mapper
 public interface ReviewResultMapper {
     @Select("""

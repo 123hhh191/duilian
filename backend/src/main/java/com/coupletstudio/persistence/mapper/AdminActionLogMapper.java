@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 按编号读取管理操作的执行人、目标和操作记录。 */
 @Mapper
 public interface AdminActionLogMapper {
     @Select("""

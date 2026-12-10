@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 读取启用的关键词规则，并将审核决策与命中规则写入审核记录。 */
 @Mapper
 public interface TextReviewMapper {
     @Select("SELECT id, normalized_word FROM banned_word WHERE enabled = TRUE ORDER BY id")

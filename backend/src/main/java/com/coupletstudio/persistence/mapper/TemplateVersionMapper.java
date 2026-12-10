@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 读取指定底图版本的文件标识、摘要、画布尺寸和排版参数。 */
 @Mapper
 public interface TemplateVersionMapper {
     @Select("""

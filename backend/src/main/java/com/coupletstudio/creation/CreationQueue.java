@@ -10,6 +10,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+/** 通过领取令牌更新异步创作任务，防止超时工作线程覆盖后续处理结果。 */
 @Mapper
 public interface CreationQueue {
     @Insert("""

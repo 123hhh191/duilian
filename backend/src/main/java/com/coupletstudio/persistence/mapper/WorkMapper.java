@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 读取作品的作者、草稿修订以及最新投稿与公开投稿的指针。 */
 @Mapper
 public interface WorkMapper {
     @Select("""

@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+/** 提交举报时记录目标快照，并管理举报查询及结案流程。 */
 @Service
 public class Reports {
     private final ReportQueries reports;

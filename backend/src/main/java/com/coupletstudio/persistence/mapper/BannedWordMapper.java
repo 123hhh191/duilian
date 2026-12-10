@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import org.apache.ibatis.annotations.*;
 
+/** 维护关键词词条，供管理端分页查看与修改启用状态。 */
 @Mapper
 public interface BannedWordMapper {
     String SELECT = "SELECT id, word, normalized_word, enabled, created_at, updated_at FROM banned_word ";

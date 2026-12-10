@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 按事件编号去重记录浏览，并为管理看板汇总访问量、公开作品数和待处理举报数。 */
 @Mapper
 public interface AnalyticsMapper {
     @Insert("""

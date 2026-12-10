@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 按主键读取生肖模板及其当前版本指针。 */
 @Mapper
 public interface ZodiacTemplateMapper {
     @Select("""

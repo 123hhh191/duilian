@@ -80,6 +80,7 @@ public class ArtworkController {
         return image(renderer.png(input.title(), input.upperLine(), input.lowerLine(), version, preview), preview ? null : "couplet.png");
     }
 
+    /** 使用当前账号的作品和保存时的模板版本，以便重新导出历史作品。 */
     private ResponseEntity<byte[]> saved(Principal principal, long workId, boolean preview) {
         var work = works.get(accounts.activeId(principal.getName()), workId);
         var version = templates.forSavedRender(work.templateVersionId());
@@ -87,6 +88,7 @@ public class ArtworkController {
                 preview ? null : "couplet-" + workId + ".png");
     }
 
+    /** 渲染前后核对公开投稿编号，避免在作品撤回或改版后返回旧图。 */
     private ResponseEntity<byte[]> publicImage(Principal principal, long workId, long submission, boolean preview) {
         var work = square.detail(accounts.activeId(principal.getName()), workId);
         if (!work.publicSubmissionId().equals(Long.toString(submission))) {

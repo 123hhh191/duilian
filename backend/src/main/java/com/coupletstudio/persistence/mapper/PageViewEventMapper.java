@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 按主键读取页面浏览事件及其页面和账号信息。 */
 @Mapper
 public interface PageViewEventMapper {
     @Select("""

@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 按主键读取 Spring Session 会话元数据。 */
 @Mapper
 public interface SpringSessionMapper {
     @Select("""

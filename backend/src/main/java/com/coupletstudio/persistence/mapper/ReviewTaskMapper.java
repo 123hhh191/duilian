@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 按编号读取审核任务及其关联的审核对象。 */
 @Mapper
 public interface ReviewTaskMapper {
     @Select("""

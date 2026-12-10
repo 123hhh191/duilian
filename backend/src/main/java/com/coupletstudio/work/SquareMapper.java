@@ -13,6 +13,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+/** 将作品关联到当前公开投稿和修订，按筛选条件、排序分值及游标读取广场卡片。 */
 @Mapper
 public interface SquareMapper {
     @Select("""

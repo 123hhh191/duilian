@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
+/** 解析联文分句并校验字数，结合韵书及审校结果评定候选联的匹配等级。 */
 @Component
 public class CoupletCheck {
     public static final String VERSION = "couplet-graded-v2";

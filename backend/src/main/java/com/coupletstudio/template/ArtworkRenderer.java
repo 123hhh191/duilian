@@ -123,6 +123,7 @@ public class ArtworkRenderer {
         return parts;
     }
 
+    /** 按字形实际边界居中标题；超过标题区宽度时等比例缩小，绘制后释放独立的图形上下文。 */
     private void drawTitle(Graphics2D graphics, String title, ArtworkLayouts.Layout layout) {
         if (title == null || title.isBlank()) return;
         String text = title.strip().replaceAll("\\s+", " ");

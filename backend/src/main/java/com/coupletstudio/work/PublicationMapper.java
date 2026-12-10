@@ -10,6 +10,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+/** 锁定作品的发布状态，维护投稿版本与当前公开版本之间的关联。 */
 @Mapper
 public interface PublicationMapper {
     String STATE = "SELECT id, draft_revision_id, latest_submission_id, public_submission_id, "

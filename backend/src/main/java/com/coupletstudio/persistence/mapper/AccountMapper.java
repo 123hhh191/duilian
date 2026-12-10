@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+/** 按账号编号或登录名查找账号，并写入新账号的密码摘要与角色。 */
 @Mapper
 public interface AccountMapper {
     String COLUMNS = "id, login_name, password_hash, role, status, created_at, updated_at";
