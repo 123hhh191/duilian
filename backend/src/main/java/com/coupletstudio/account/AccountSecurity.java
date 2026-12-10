@@ -62,7 +62,7 @@ public class AccountSecurity {
                 .authorizeHttpRequests(config -> {
                     config.requestMatchers(HttpMethod.GET, "/api/v1/health", "/api/v1/auth/csrf").permitAll()
                           .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
-                                  "/api/v1/admin/auth/login").permitAll()
+                                  "/api/v1/admin/auth/login", "/api/v1/analytics/page-views").permitAll()
                           .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").authenticated();
                     if (local) config.requestMatchers(HttpMethod.POST, "/api/v1/creation/suggestions").permitAll();
                     config.requestMatchers("/api/v1/admin/**").hasRole("ADMIN")

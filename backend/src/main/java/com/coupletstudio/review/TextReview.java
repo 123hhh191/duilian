@@ -41,16 +41,12 @@ public class TextReview {
     // 不在业务写入事务里等待模型，失败的审计也独立于本次作品写入。
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void requirePass(long actor, Long work, Scope scope, Map<String, String> fields) {
-        var normalized = fields.values().stream().map(TextReview::normalize).toList();
-        for (var entry : reviews.enabledKeywords()) {
-            String keyword = normalize(entry.normalizedWord());
-            if (!keyword.isBlank() && normalized.stream().anyMatch(value -> value.contains(keyword))) {
-                reviews.audit(actor, work, scope.name(), "BLOCK", "KEYWORD", entry.id());
-                throw blocked();
-            }
+        Verdict verdict = inspect(scope, fields);
+        if (verdict.ruleId() != null) {
+            reviews.auditKeyword(actor, work, scope.name(), verdict.ruleId(), verdict.normalizedWord());
+        } else {
+            reviews.audit(actor, work, scope.name(), verdict.decision(), verdict.category(), null);
         }
-        Verdict verdict = evaluate(scope, fields);
-        reviews.audit(actor, work, scope.name(), verdict.decision(), verdict.category(), null);
         switch (verdict.decision()) {
             case "ALLOW" -> { }
             case "BLOCK" -> throw blocked();
@@ -59,6 +55,18 @@ public class TextReview {
             default -> throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "CONTENT_REVIEW_UNAVAILABLE",
                     "内容审核暂不可用，本次内容未保存。请稍后重试。");
         }
+    }
+
+    /** 举报与入库前审核使用同一套规则。调用方在各自的事务内保存审核元数据。 */
+    public Verdict inspect(Scope scope, Map<String, String> fields) {
+        var normalized = fields.values().stream().map(TextReview::normalize).toList();
+        for (var entry : reviews.enabledKeywords()) {
+            String keyword = normalize(entry.normalizedWord());
+            if (!keyword.isBlank() && normalized.stream().anyMatch(value -> value.contains(keyword))) {
+                return new Verdict("BLOCK", "KEYWORD", entry.id(), entry.normalizedWord());
+            }
+        }
+        return evaluate(scope, fields);
     }
 
     private Verdict evaluate(Scope scope, Map<String, String> fields) {
@@ -80,7 +88,7 @@ public class TextReview {
         }
     }
 
-    private static String normalize(String value) {
+    static String normalize(String value) {
         return Normalizer.normalize(value, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT)
                 .replaceAll("[\\p{Cf}]", "");
     }
@@ -89,6 +97,8 @@ public class TextReview {
         return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "CONTENT_REJECTED", "内容未通过审核，请修改后重新提交。");
     }
 
-    public enum Scope { DRAFT, PUBLICATION, COMMENT }
-    private record Verdict(String decision, String category) {}
+    public enum Scope { DRAFT, PUBLICATION, COMMENT, REPORT }
+    public record Verdict(String decision, String category, Long ruleId, String normalizedWord) {
+        public Verdict(String decision, String category) { this(decision, category, null, null); }
+    }
 }

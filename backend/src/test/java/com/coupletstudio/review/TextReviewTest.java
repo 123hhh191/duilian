@@ -21,6 +21,11 @@ class TextReviewTest {
     private final TextReview review = new TextReview(new TextReviewMapper() {
         public List<Keyword> enabledKeywords() { return words; }
 
+        public void auditKeyword(long actor, Long work, String scope, long rule, String word) {
+            assertEquals("test_word", word);
+            logs.add(new Audit("BLOCK", "KEYWORD", rule));
+        }
+
         public void audit(long actor, Long work, String scope, String decision, String category, Long rule) {
             logs.add(new Audit(decision, category, rule));
         }

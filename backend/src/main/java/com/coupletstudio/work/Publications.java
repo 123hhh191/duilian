@@ -2,6 +2,7 @@ package com.coupletstudio.work;
 
 import com.coupletstudio.persistence.GeneratedId;
 import com.coupletstudio.review.TextReview;
+import com.coupletstudio.review.AcceptedReviews;
 import com.coupletstudio.web.ApiException;
 import java.math.BigInteger;
 import java.util.Objects;
@@ -15,12 +16,15 @@ public class Publications {
     private final PublicationMapper publications;
     private final DraftMapper drafts;
     private final TextReview review;
+    private final AcceptedReviews acceptedReviews;
     private final TransactionTemplate transactions;
 
-    public Publications(PublicationMapper publications, DraftMapper drafts, TextReview review, TransactionTemplate transactions) {
+    public Publications(PublicationMapper publications, DraftMapper drafts, TextReview review, AcceptedReviews acceptedReviews,
+                        TransactionTemplate transactions) {
         this.publications = publications;
         this.drafts = drafts;
         this.review = review;
+        this.acceptedReviews = acceptedReviews;
         this.transactions = transactions;
     }
 
@@ -73,6 +77,7 @@ public class Publications {
         var id = new GeneratedId();
         BigInteger number = publications.lastNumber(locked.id()).add(BigInteger.ONE);
         publications.submit(locked.id(), revision, number, locked.publicationGeneration(), type, id);
+        acceptedReviews.submission(id.getId());
         publications.expose(locked.id(), id.getId());
         return new Submission(id.getId().toString(), revisionNo.toString(), "APPROVED");
     }

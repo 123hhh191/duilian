@@ -2,6 +2,7 @@ package com.coupletstudio.work;
 
 import com.coupletstudio.persistence.GeneratedId;
 import com.coupletstudio.review.TextReview;
+import com.coupletstudio.review.AcceptedReviews;
 import com.coupletstudio.web.ApiException;
 import com.coupletstudio.web.Cursors;
 import java.time.Instant;
@@ -19,12 +20,15 @@ public class Square {
     private final SquareMapper square;
     private final PublicationMapper publications;
     private final TextReview review;
+    private final AcceptedReviews acceptedReviews;
     private final TransactionTemplate transactions;
 
-    public Square(SquareMapper square, PublicationMapper publications, TextReview review, TransactionTemplate transactions) {
+    public Square(SquareMapper square, PublicationMapper publications, TextReview review, AcceptedReviews acceptedReviews,
+                  TransactionTemplate transactions) {
         this.square = square;
         this.publications = publications;
         this.review = review;
+        this.acceptedReviews = acceptedReviews;
         this.transactions = transactions;
     }
 
@@ -77,6 +81,7 @@ public class Square {
             if (locked.publicSubmissionId() != expected) throw changed();
             var id = new GeneratedId();
             square.comment(work, actor, locked.publicationGeneration(), body, id);
+            acceptedReviews.comment(id.getId());
             return new PostedComment(id.getId().toString(), "APPROVED");
         });
     }

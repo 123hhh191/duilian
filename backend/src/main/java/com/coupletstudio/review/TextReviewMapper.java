@@ -18,5 +18,12 @@ public interface TextReviewMapper {
     void audit(@Param("actor") long actor, @Param("work") Long work, @Param("scope") String scope,
                @Param("decision") String decision, @Param("category") String category, @Param("rule") Long rule);
 
+    @Insert("""
+            INSERT INTO text_review_audit (actor_id, work_id, scope, decision, category, rule_id, matched_normalized_word)
+            VALUES (#{actor}, #{work}, #{scope}, 'BLOCK', 'KEYWORD', #{rule}, #{word})
+            """)
+    void auditKeyword(@Param("actor") long actor, @Param("work") Long work, @Param("scope") String scope,
+                      @Param("rule") long rule, @Param("word") String word);
+
     record Keyword(long id, String normalizedWord) {}
 }

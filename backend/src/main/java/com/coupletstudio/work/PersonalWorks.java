@@ -52,6 +52,7 @@ public class PersonalWorks {
     public View update(long author, long id, WorkInput input) {
         validate(input);
         var before = drafts.findOwned(author, id).orElseThrow(PersonalWorks::missing);
+        var generation = before.publicationGeneration();
         Publications.requireVersion(before, input.draftVersion());
         if (before.textCheckedAt() == null || !before.input().reviewFields().equals(input.reviewFields())) {
             review.requirePass(author, id, TextReview.Scope.DRAFT, input.reviewFields());
@@ -59,6 +60,10 @@ public class PersonalWorks {
         return transactions.execute(status -> {
             var locked = publications.lockOwned(author, id);
             if (!before.revisionId().equals(locked.draftRevisionId())) throw versionConflict();
+            // 解除限制会清空旧审核标记。此前发起的保存不能把这个标记重新带回草稿。
+            if (!generation.equals(locked.publicationGeneration())
+                    && drafts.findOwned(author, id).orElseThrow(PersonalWorks::missing).textCheckedAt() == null)
+                throw versionConflict();
             Long templateVersion = templates.resolveForSave(input.templateVersionId(), before.templateVersionId());
             BigInteger version = before.revisionNo().add(BigInteger.ONE);
             long revision = saveRevision(id, version, input, templateVersion);

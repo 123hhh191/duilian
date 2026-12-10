@@ -14,6 +14,26 @@ const work = ref<SquareWork>()
 const comments = ref<PublicComment[]>([])
 const next = ref<string | null>(null)
 const comment = ref('')
+const reporting = ref<{targetType: 'WORK' | 'COMMENT'; workId?: string; publicSubmissionId?: string; commentId?: string}>()
+const reportReason = ref('OTHER')
+const reportMessage = ref('')
+const reasons = {ABUSE:'辱骂', SEXUAL:'色情', VIOLENCE:'暴力', ILLEGAL:'违法', FRAUD:'诈骗', SPAM:'垃圾信息', OTHER:'其他'}
+function startReport(commentId?: string) {
+  if (!work.value) return
+  reportMessage.value = ''
+  reportReason.value = 'OTHER'
+  reporting.value = commentId ? {targetType: 'COMMENT', commentId} :
+    {targetType: 'WORK', workId: work.value.id, publicSubmissionId: work.value.publicSubmissionId}
+}
+function sendReport() {
+  if (!reporting.value) return
+  const body = {...reporting.value, reason: reportReason.value}
+  return run(async () => {
+    const result = await api<{reportId:string}>('/reports', 'POST', body, controller.signal)
+    reporting.value = undefined
+    reportMessage.value = '举报已受理，编号 ' + result.reportId
+  })
+}
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
@@ -119,6 +139,15 @@ function downloadArtwork() {
           <p v-if="error" class="detail-status" role="alert">{{ error }}
             <button type="button" class="quiet-button" :disabled="busy" @click="run(refresh)">刷新作品</button>
           </p>
+          <button type="button" class="quiet-button" :disabled="busy" @click="startReport()">举报作品</button>
+          <form v-if="reporting" @submit.prevent="sendReport">
+            <label>{{ reporting.targetType === 'WORK' ? '作品' : '评论' }}举报原因
+              <select v-model="reportReason"><option v-for="(name,code) in reasons" :key="code" :value="code">{{ name }}</option></select>
+            </label>
+            <button type="submit" :disabled="busy">提交举报</button>
+            <button type="button" :disabled="busy" @click="reporting = undefined">取消</button>
+          </form>
+          <p v-if="reportMessage" role="status">{{ reportMessage }}</p>
           <section class="detail-comments" aria-labelledby="detail-comment-title">
             <h3 id="detail-comment-title">评论 <span>{{ work.commentCount }}</span></h3>
             <ul v-if="comments.length" class="detail-comment-list">
@@ -127,6 +156,7 @@ function downloadArtwork() {
                 <div><strong>{{ item.author.loginName }}</strong><p>{{ item.body }}</p></div>
                 <button v-if="item.author.id === actor" type="button" class="quiet-button" :disabled="busy"
                   aria-label="删除这条评论" @click="removeComment(item.id)">删除</button>
+                <button type="button" class="quiet-button" :disabled="busy" @click="startReport(item.id)">举报评论</button>
               </li>
             </ul>
             <p v-else class="detail-empty">还没有评论。</p>

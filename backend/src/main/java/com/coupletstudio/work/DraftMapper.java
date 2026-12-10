@@ -18,7 +18,7 @@ public interface DraftMapper {
     String VIEW = "SELECT w.id, r.id AS revision_id, r.upper_line, r.lower_line, r.title, r.description, r.theme, r.rhyme_standard, "
             + "r.revision_no, r.template_version_id, r.text_checked_at, w.created_at, w.updated_at, "
             + "w.public_submission_id, w.publish_requested, w.publication_restricted, "
-            + "s.id AS latest_submission_id, sr.revision_no AS submitted_revision_no, s.status AS review_status, s.reviewed_at "
+            + "s.id AS latest_submission_id, sr.revision_no AS submitted_revision_no, s.status AS review_status, s.reviewed_at, w.publication_generation "
             + "FROM work w JOIN work_revision r ON r.id = w.draft_revision_id AND r.work_id = w.id "
             + "LEFT JOIN work_submission s ON s.id = w.latest_submission_id AND s.work_id = w.id "
             + "LEFT JOIN work_revision sr ON sr.id = s.revision_id AND sr.work_id = w.id ";
@@ -59,7 +59,7 @@ public interface DraftMapper {
                String rhymeStandard, BigInteger revisionNo, Long templateVersionId, LocalDateTime textCheckedAt,
                LocalDateTime createdAt, LocalDateTime updatedAt, Long publicSubmissionId, boolean publishRequested,
                boolean publicationRestricted, Long latestSubmissionId, BigInteger submittedRevisionNo,
-               String reviewStatus, LocalDateTime reviewedAt) {
+               String reviewStatus, LocalDateTime reviewedAt, BigInteger publicationGeneration) {
         PersonalWorks.WorkInput input() {
             return new PersonalWorks.WorkInput(upperLine, lowerLine, title, description, theme, rhymeStandard, null, null);
         }
