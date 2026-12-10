@@ -91,7 +91,7 @@ onMounted(() => run(load))
     </form>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="!page.items.length && !busy && !error">没有符合条件的词条。</p>
-    <table v-if="page.items.length" class="words">
+    <div v-if="page.items.length" class="admin-table-wrap"><table class="admin-table words">
       <thead><tr><th>词条</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead>
       <tbody><tr v-for="item in page.items" :key="item.id">
         <td>{{ item.word }}</td><td>{{ item.enabled ? '已启用' : '已停用' }}</td><td>{{ new Date(item.updatedAt).toLocaleString() }}</td>
@@ -99,7 +99,7 @@ onMounted(() => run(load))
           <button type="button" class="secondary-button" :disabled="busy" @click="toggle(item)">{{ item.enabled ? '停用' : '启用' }}</button>
           <button type="button" class="secondary-button" :disabled="busy" @click="remove(item)">删除</button></td>
       </tr></tbody>
-    </table>
+    </table></div>
     <button v-if="page.nextCursor" class="secondary-button" :disabled="busy" @click="run(() => load(page.nextCursor ?? undefined))">加载更多</button>
   </section>
 </template>
@@ -107,8 +107,8 @@ onMounted(() => run(load))
 <style scoped>
 .word-form { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; margin: 1rem 0; }
 .word-form label { display: block; }
-.word-form input:not([type=checkbox]), select { display: block; padding: .5rem; border: 1px solid #cbc2b8; border-radius: 5px; }
+.word-form input:not([type=checkbox]), select { display: block; padding: .5rem; border: 1px solid var(--edge); border-radius: 5px; }
 .words { width: 100%; border-collapse: collapse; }
-.words th, .words td { padding: .6rem; text-align: left; border-bottom: 1px solid #ddd4c9; overflow-wrap: anywhere; }
+.words th, .words td { padding: .6rem; text-align: left; border-bottom: 1px solid var(--edge); overflow-wrap: anywhere; }
 .words button { margin: .15rem; }
 </style>

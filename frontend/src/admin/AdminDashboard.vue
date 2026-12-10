@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { api } from '../api'
 
 interface Stats { pageViews: number; visibleWorks: number; registeredUsers: number; pendingReports: number }
@@ -9,6 +9,7 @@ const metrics = [
 ] as const
 const stats = ref<Stats>()
 const days = ref<{day: string; visits: number}[]>([])
+const peak = computed(() => Math.max(1, ...days.value.map(day => day.visits)))
 const error = ref('')
 onMounted(async () => {
   try {
@@ -35,14 +36,14 @@ onMounted(async () => {
           <h2>{{ metric.label }}</h2><p class="admin-metric-number">{{ stats[metric.key].toLocaleString() }}</p>
         </article>
       </div>
-      <section class="admin-card admin-traffic"><h2>最近七天浏览量（UTC）</h2>
+      <section class="admin-card admin-traffic"><header class="admin-card-heading"><h2>最近七天浏览量（UTC）</h2><RouterLink class="admin-text-button" to="/admin/reports">处理举报（{{ stats.pendingReports }}）</RouterLink></header>
         <ul class="admin-chart-bars"><li v-for="point in days" :key="point.day">
           <span>{{ point.visits }}</span><div class="admin-bar-track"><span class="admin-bar"
-            :style="{height: (100 * point.visits / Math.max(1,...days.map(d => d.visits))) + '%'}"></span></div>
-          <span>{{ point.day.slice(5) }}</span>
+            :style="{height: (100 * point.visits / peak) + '%'}"></span></div>
+          <time :datetime="point.day">{{ point.day.slice(5) }}</time>
         </li></ul>
       </section>
-      <RouterLink to="/admin/reports">处理举报（{{ stats.pendingReports }}）</RouterLink>
+
     </template>
   </section>
 </template>

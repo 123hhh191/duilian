@@ -132,10 +132,10 @@ async function apply() {
         <button type="button" class="secondary-button" :disabled="loading" @click="load()">查询</button>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
-      <table class="admin-table"><thead><tr><th>编号</th><th>对象</th><th>状态</th><th>时间</th><th>操作</th></tr></thead>
+      <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>编号</th><th>对象</th><th>状态</th><th>时间</th><th>操作</th></tr></thead>
         <tbody><tr v-for="item in items" :key="item.id"><td>{{ item.id }}</td><td>{{ title(item) }}</td><td>{{ state(item) }}</td>
           <td>{{ item.updatedAt || item.createdAt }}</td><td><button class="admin-text-button" @click="inspect(item)">查看详情</button></td></tr></tbody>
-      </table>
+      </table></div>
       <p v-if="loading" role="status">正在读取记录</p><p v-else-if="!items.length && !error">暂无记录。</p>
       <button v-if="next" :disabled="loading" @click="load(next)">加载更多</button>
     </div>

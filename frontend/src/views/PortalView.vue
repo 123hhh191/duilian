@@ -7,6 +7,7 @@ import '../admin/admin.css'
 
 const route = useRoute()
 const router = useRouter()
+const menuOpen = ref(false)
 const logoutError = ref('')
 const title = computed(() => String(route.meta.title || '网站数据'))
 const status = ref<'checking' | 'up' | 'down'>('checking')
@@ -43,10 +44,11 @@ async function logout() {
   <div class="admin-shell">
     <aside class="admin-sidebar">
       <RouterLink to="/admin" class="admin-brand" aria-label="联集管理端首页">
-        <span class="admin-brand-mark" aria-hidden="true">聯</span>
+        <span class="wordmark-stamp" aria-hidden="true">聯</span>
         <span>联集<span class="admin-brand-caption">管理端</span></span>
       </RouterLink>
-      <nav class="admin-nav" aria-label="管理端导航">
+      <button type="button" class="menu-toggle" aria-controls="admin-navigation" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">{{ menuOpen ? '收起菜单' : '管理菜单' }}</button>
+      <nav id="admin-navigation" class="admin-nav" :class="{ open: menuOpen }" @click="menuOpen = false" aria-label="管理端导航">
         <div class="admin-nav-group">
           <p>运营管理</p>
           <RouterLink to="/admin" exact-active-class="active"><span aria-hidden="true">⊞</span>网站数据</RouterLink>
@@ -60,6 +62,10 @@ async function logout() {
             <span aria-hidden="true">{{ item.icon }}</span>{{ item.label }}
           </RouterLink>
         </div>
+        <div class="admin-account">
+          <button class="admin-user-link" type="button" @click="logout">退出登录</button>
+          <span v-if="logoutError" role="alert">{{ logoutError }}</span>
+        </div>
       </nav>
     </aside>
     <div class="admin-frame">
@@ -67,8 +73,7 @@ async function logout() {
         <div class="admin-breadcrumb"><span>管理端</span><span aria-hidden="true">／</span><strong>{{ title }}</strong></div>
         <div class="admin-topbar-actions">
           <span class="admin-health" :class="'admin-health--' + status" role="status">{{ labels[status] }}</span>
-          <button class="admin-user-link" type="button" @click="logout">退出登录</button>
-          <span v-if="logoutError" role="alert">{{ logoutError }}</span>
+
         </div>
       </header>
       <main class="admin-content">
