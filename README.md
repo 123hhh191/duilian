@@ -51,6 +51,8 @@ mvn.cmd spring-boot:run
 
 ### 克隆后初始化演示数据
 
+Windows 用户可直接双击项目根目录的 **同步数据库.cmd**。首次使用点击「初始化演示数据」；收到同事的 .sql.gz 文件时，填写一个新库名，点击「选择快照并导入」选中文件。要分享自己的数据，填写已有库名，点击「导出当前数据库」，再点「打开快照文件夹」即可找到 current.sql.gz。使用前请启动 WSL Ubuntu 和 MySQL 容器。
+
 准备运行中的 MySQL 8 Docker 容器（默认名为 `mysql8`，容器内已设置 `MYSQL_ROOT_PASSWORD`），并确认 WSL Ubuntu 可运行 `docker exec`。从项目根目录在 PowerShell 执行：
 
 ```powershell

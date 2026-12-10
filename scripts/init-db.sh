@@ -9,6 +9,11 @@ snapshot="$root/scripts/database.local/current.sql.gz"
 action=${1:-init}
 database=${2:-intelligent_couplet}
 
+if [[ $action == restore && $# == 3 ]]; then
+  snapshot=$3
+  set -- "$1" "$2"
+fi
+
 if (( $# > 2 )) || [[ ! $database =~ ^[a-zA-Z0-9_]{1,64}$ ]]; then
   echo "Usage: bash scripts/init-db.sh {init|snapshot|restore} [database_name]" >&2
   exit 2
