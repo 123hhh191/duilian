@@ -39,12 +39,12 @@ public class PersonalWorks {
 
     public View create(long author, WorkInput input) {
         validate(input);
-        review.requirePass(author, null, TextReview.Scope.DRAFT, input.reviewFields());
+        var category = review.requirePass(author, null, TextReview.Scope.DRAFT, input.reviewFields());
         return transactions.execute(status -> {
             Long templateVersion = templates.resolveForSave(input.templateVersionId(), null);
             var work = new GeneratedId();
             drafts.createWork(author, work);
-            saveRevision(work.getId(), BigInteger.ONE, input, templateVersion);
+            saveRevision(work.getId(), BigInteger.ONE, input, templateVersion, category);
             return get(author, work.getId());
         });
     }
@@ -54,9 +54,9 @@ public class PersonalWorks {
         var before = drafts.findOwned(author, id).orElseThrow(PersonalWorks::missing);
         var generation = before.publicationGeneration();
         Publications.requireVersion(before, input.draftVersion());
-        if (before.textCheckedAt() == null || !before.input().reviewFields().equals(input.reviewFields())) {
-            review.requirePass(author, id, TextReview.Scope.DRAFT, input.reviewFields());
-        }
+        boolean needsReview = before.textCheckedAt() == null || before.tags() == null
+                || !before.input().reviewFields().equals(input.reviewFields());
+        var category = needsReview ? review.requirePass(author, id, TextReview.Scope.DRAFT, input.reviewFields()) : before.tags();
         return transactions.execute(status -> {
             var locked = publications.lockOwned(author, id);
             if (!before.revisionId().equals(locked.draftRevisionId())) throw versionConflict();
@@ -66,7 +66,7 @@ public class PersonalWorks {
                 throw versionConflict();
             Long templateVersion = templates.resolveForSave(input.templateVersionId(), before.templateVersionId());
             BigInteger version = before.revisionNo().add(BigInteger.ONE);
-            long revision = saveRevision(id, version, input, templateVersion);
+            long revision = saveRevision(id, version, input, templateVersion, category);
             publications.exposeEditedRevision(locked, revision, version);
             return get(author, id);
         });
@@ -76,9 +76,9 @@ public class PersonalWorks {
         return drafts.findOwned(author, id).map(View::from).orElseThrow(PersonalWorks::missing);
     }
 
-    public Page list(long author, String cursor, Integer limit) {
+    public Page list(long author, String cursor, Integer limit, boolean draftsOnly) {
         int count = Cursors.pageSize(limit);
-        String scope = "works:updated-desc:" + author;
+        String scope = (draftsOnly ? "drafts:updated-desc:" : "works:updated-desc:") + author;
         LocalDateTime beforeTime = null;
         Long beforeId = null;
         if (cursor != null) {
@@ -89,7 +89,7 @@ public class PersonalWorks {
                 beforeId = Long.valueOf(parts[1]);
             } catch (java.time.DateTimeException | NumberFormatException error) { throw Cursors.invalid(); }
         }
-        var rows = drafts.list(author, beforeTime, beforeId, count + 1);
+        var rows = drafts.list(author, draftsOnly, beforeTime, beforeId, count + 1);
         String next = null;
         if (rows.size() > count) {
             var boundary = rows.get(count - 1);
@@ -98,10 +98,10 @@ public class PersonalWorks {
         return new Page(rows.stream().limit(count).map(View::from).toList(), next);
     }
 
-    private long saveRevision(long id, BigInteger version, WorkInput input, Long templateVersion) {
+    private long saveRevision(long id, BigInteger version, WorkInput input, Long templateVersion, WorkTags category) {
         // 保存时插入新修订并更新草稿指针，旧修订仍可供历史记录引用。
         var revision = new GeneratedId();
-        drafts.createRevision(id, version, input, templateVersion, revision);
+        drafts.createRevision(id, version, input, templateVersion, category, revision);
         drafts.setRevision(id, revision.getId());
         return revision.getId();
     }

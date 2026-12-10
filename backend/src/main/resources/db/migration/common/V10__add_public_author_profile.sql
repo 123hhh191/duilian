@@ -1,0 +1,2 @@
+ALTER TABLE account ADD COLUMN nickname VARCHAR(64);
+ALTER TABLE account ADD COLUMN avatar_url VARCHAR(1024);

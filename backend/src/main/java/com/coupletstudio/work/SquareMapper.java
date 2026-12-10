@@ -15,6 +15,27 @@ import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface SquareMapper {
+    @Select("""
+            SELECT (SELECT COUNT(*) FROM account_follow WHERE follower_id = #{actor}) AS following,
+                   (SELECT COUNT(*) FROM account_follow WHERE followed_id = #{actor}) AS followers,
+                   (SELECT COUNT(*) FROM work w JOIN work_like l ON l.work_id = w.id
+                    WHERE w.author_id = #{actor} AND w.is_visible = TRUE) AS received_likes
+            """)
+    Square.ProfileStats profileStats(@Param("actor") long actor);
+
+    record PersonRow(long id, String loginName, String nickname, String avatarUrl) {}
+
+    @Select({"<script>", "SELECT a.id, a.login_name, COALESCE(NULLIF(a.nickname,''), a.login_name) AS nickname, a.avatar_url",
+            "FROM account_follow f JOIN account a ON",
+            "<choose><when test='followers'>a.id=f.follower_id WHERE f.followed_id=#{actor}</when>",
+            "<otherwise>a.id=f.followed_id WHERE f.follower_id=#{actor}</otherwise></choose>",
+            "<if test='after != null'> AND a.id &lt; #{after}</if>",
+            "<if test='query != null and query != &quot;&quot;'> AND (LOCATE(LOWER(#{query}), LOWER(a.login_name)) &gt; 0",
+            "OR LOCATE(LOWER(#{query}), LOWER(a.nickname)) &gt; 0)</if>",
+            "ORDER BY a.id DESC LIMIT #{limit}", "</script>"})
+    List<PersonRow> connections(@Param("actor") long actor, @Param("followers") boolean followers,
+                                @Param("query") String query, @Param("after") Long after, @Param("limit") int limit);
+
     String VISIBLE = """
             FROM work w
             JOIN work_submission s ON s.id = w.public_submission_id AND s.work_id = w.id AND s.status = 'APPROVED'
@@ -25,18 +46,35 @@ public interface SquareMapper {
     String COMMENT_VISIBLE = "c.status = 'APPROVED' AND c.deleted_at IS NULL "
             + "AND c.publication_generation = w.publication_generation ";
     String CARD = """
-            SELECT w.id, w.author_id, a.login_name, r.title, r.description, r.upper_line, r.lower_line,
-                   r.theme, r.rhyme_standard, r.template_version_id, w.public_submission_id, w.published_at,
+            SELECT w.id, w.author_id, a.login_name, COALESCE(NULLIF(a.nickname, ''), a.login_name) AS nickname, a.avatar_url, r.title, r.description, r.upper_line, r.lower_line,
+                   r.square_category, r.theme, r.rhyme_standard, r.template_version_id, w.public_submission_id, w.published_at,
+                   EXISTS (SELECT 1 FROM account_follow f WHERE f.follower_id = #{actor} AND f.followed_id = w.author_id) AS followed_by_me,
                    (SELECT COUNT(*) FROM work_like l WHERE l.work_id = w.id) AS like_count,
                    EXISTS (SELECT 1 FROM work_like l WHERE l.work_id = w.id AND l.account_id = #{actor}) AS liked_by_me,
                    (SELECT COUNT(*) FROM comment c WHERE c.work_id = w.id AND
             """ + COMMENT_VISIBLE + ") AS comment_count ";
 
-    @Select({"<script>", CARD, VISIBLE,
-            "<if test='before != null'> AND (w.published_at &lt; #{before}",
-            "OR (w.published_at = #{before} AND w.id &lt; #{beforeId}))</if>",
-            "ORDER BY w.published_at DESC, w.id DESC LIMIT #{limit}", "</script>"})
-    List<WorkRow> list(@Param("actor") long actor, @Param("before") LocalDateTime before,
+    @Select({"<script>SELECT ranked.* FROM (SELECT cards.*,",
+            "<choose><when test='order.name() == &quot;LIKES&quot;'>like_count</when>",
+            "<when test='order.name() == &quot;COMMENTS&quot;'>comment_count</when>",
+            "<when test='order.name() == &quot;TOP&quot;'>like_count + 2 * comment_count</when>",
+            "<otherwise>0</otherwise></choose> AS ranking FROM (", CARD, VISIBLE,
+            "<if test='meaning != null'> AND r.square_meaning=#{meaning}</if>",
+            "<if test='form != null'> AND r.square_form=#{form}</if>",
+            "<if test='animal != null'> AND (r.square_animal=#{animal} OR EXISTS (SELECT 1 FROM template_version tv",
+            "JOIN zodiac_template z ON z.id=tv.template_id WHERE tv.id=r.template_version_id AND z.zodiac_code=#{templateCode}))</if>",
+            "<if test='category != null'> AND r.square_category = #{category}</if>",
+            "<if test='published'> AND w.author_id = #{actor}</if>",
+            "<if test='liked'> AND EXISTS (SELECT 1 FROM work_like l WHERE l.work_id = w.id AND l.account_id = #{actor})</if>",
+            ") cards) ranked WHERE 1=1",
+            "<if test='before != null'> AND (ranking &lt; #{score} OR (ranking=#{score} AND (published_at &lt; #{before}",
+            "OR (published_at=#{before} AND id &lt; #{beforeId}))))</if>",
+            "ORDER BY ranking DESC, published_at DESC, id DESC LIMIT #{limit}", "</script>"})
+    List<WorkRow> list(@Param("actor") long actor, @Param("published") boolean published, @Param("liked") boolean liked,
+                       @Param("category") WorkCategory category, @Param("meaning") WorkTags.Meaning meaning,
+                       @Param("form") WorkTags.Form form, @Param("animal") WorkTags.Animal animal,
+                       @Param("templateCode") String templateCode, @Param("order") Square.Order order,
+                       @Param("score") long score, @Param("before") LocalDateTime before,
                        @Param("beforeId") Long beforeId, @Param("limit") int limit);
 
     @Select(CARD + VISIBLE + " AND w.id = #{work}")
@@ -81,9 +119,21 @@ public interface SquareMapper {
     @Update("UPDATE comment SET deleted_at = CURRENT_TIMESTAMP(6) WHERE id = #{comment} AND author_id = #{actor} AND deleted_at IS NULL")
     void deleteComment(@Param("comment") long comment, @Param("actor") long actor);
 
-    record WorkRow(Long id, Long authorId, String loginName, String title, String description, String upperLine,
-                   String lowerLine, String theme, String rhymeStandard, Long templateVersionId, Long publicSubmissionId,
-                   LocalDateTime publishedAt, long likeCount, boolean likedByMe, long commentCount) {}
+    @Select("SELECT id FROM account WHERE id=#{id} AND role='USER' AND status='ACTIVE' FOR UPDATE")
+    Optional<Long> lockAuthor(long id);
+
+    @Insert("""
+            INSERT INTO account_follow(follower_id, followed_id) VALUES(#{actor}, #{author})
+            ON DUPLICATE KEY UPDATE followed_id=#{author}
+            """)
+    void follow(@Param("actor") long actor, @Param("author") long author);
+
+    @Delete("DELETE FROM account_follow WHERE follower_id=#{actor} AND followed_id=#{author}")
+    void unfollow(@Param("actor") long actor, @Param("author") long author);
+
+    record WorkRow(Long id, Long authorId, String loginName, String nickname, String avatarUrl, String title, String description, String upperLine,
+                   String lowerLine, WorkCategory squareCategory, String theme, String rhymeStandard, Long templateVersionId, Long publicSubmissionId,
+                   LocalDateTime publishedAt, boolean followedByMe, long likeCount, boolean likedByMe, long commentCount) {}
 
     record CommentRow(Long id, Long authorId, String loginName, String body, LocalDateTime createdAt) {}
 }

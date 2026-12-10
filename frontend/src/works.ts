@@ -34,8 +34,9 @@ export interface PublicAuthor {
 }
 
 export interface SquareWork {
+  squareCategory: string | null
   id: string
-  author: PublicAuthor
+  author: PublicAuthor & { followedByMe: boolean; nickname: string; avatarUrl: string | null }
   title: string | null
   description: string | null
   upperLine: string

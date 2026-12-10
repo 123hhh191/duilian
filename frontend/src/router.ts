@@ -42,7 +42,10 @@ router.beforeEach(async to => {
   const expectedRole = to.meta.admin ? 'ADMIN' : 'USER'
   try {
     const account = await auth.current()
-    if (account.role === expectedRole) return true
+    if (account.role === expectedRole) {
+      to.meta.account = account
+      return true
+    }
   } catch {
     // 会话无法确认时回到对应角色的登录入口。
   }

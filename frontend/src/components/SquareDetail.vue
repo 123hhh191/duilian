@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { api, apiPng, ApiError } from '../api'
 import { downloadPng } from '../artwork'
-import CoupletArtwork from './CoupletArtwork.vue'
+import GalleryCover from './GalleryCover.vue'
+import ReportActions from './ReportActions.vue'
+import AuthorAvatar from './AuthorAvatar.vue'
 import PngPreview from './PngPreview.vue'
 import type { PublicComment, SquarePage, SquareWork } from '../works'
 
@@ -15,23 +17,35 @@ const comments = ref<PublicComment[]>([])
 const next = ref<string | null>(null)
 const comment = ref('')
 const reporting = ref<{targetType: 'WORK' | 'COMMENT'; workId?: string; publicSubmissionId?: string; commentId?: string}>()
-const reportReason = ref('OTHER')
+const reportReason = ref('')
 const reportMessage = ref('')
 const reasons = {ABUSE:'辱骂', SEXUAL:'色情', VIOLENCE:'暴力', ILLEGAL:'违法', FRAUD:'诈骗', SPAM:'垃圾信息', OTHER:'其他'}
+const reasonSelect = ref<HTMLSelectElement>()
+function dismissActions(event: Event) {
+  const opened = dialog.value?.querySelector<HTMLDetailsElement>('details.detail-more[open]')
+  if (!opened) return
+  if (event.type === 'cancel') {
+    event.preventDefault()
+    opened.querySelector('summary')?.focus()
+  } else if (opened.contains(event.target as Node)) return
+  opened.open = false
+}
 function startReport(commentId?: string) {
   if (!work.value) return
   reportMessage.value = ''
-  reportReason.value = 'OTHER'
+  reportReason.value = ''
   reporting.value = commentId ? {targetType: 'COMMENT', commentId} :
     {targetType: 'WORK', workId: work.value.id, publicSubmissionId: work.value.publicSubmissionId}
+  nextTick(() => reasonSelect.value?.focus())
 }
 function sendReport() {
-  if (!reporting.value) return
+  if (!reporting.value || !reportReason.value) return
   const body = {...reporting.value, reason: reportReason.value}
   return run(async () => {
-    const result = await api<{reportId:string}>('/reports', 'POST', body, controller.signal)
+    const result = await api<{reportId:string; status: 'PENDING_REVIEW' | 'PENDING_MANUAL' | 'PENDING_ACTION' | 'CLOSED'}>('/reports', 'POST', body, controller.signal)
     reporting.value = undefined
-    reportMessage.value = '举报已受理，编号 ' + result.reportId
+    const labels = { PENDING_REVIEW: '等待审核', PENDING_MANUAL: '等待人工复核', PENDING_ACTION: '等待处理', CLOSED: '已结案' }
+    reportMessage.value = '举报记录 ' + result.reportId + ' · ' + labels[result.status]
   })
 }
 const loading = ref(true)
@@ -77,6 +91,16 @@ async function run(action: () => Promise<void>) {
 onMounted(() => { dialog.value?.showModal(); run(refresh) })
 onUnmounted(() => controller.abort())
 
+function toggleFollow() {
+  const current = work.value
+  if (!current || current.author.id === props.actor) return
+  return run(async () => {
+    const result = await api<{ followedByMe: boolean }>('/authors/' + current.author.id + '/follow',
+      current.author.followedByMe ? 'DELETE' : 'PUT', undefined, controller.signal)
+    update({ ...current, author: { ...current.author, ...result } })
+  })
+}
+
 function toggleLike() {
   const current = work.value
   if (!current) return
@@ -121,17 +145,20 @@ function downloadArtwork() {
 </script>
 
 <template>
-  <dialog ref="dialog" class="detail-dialog square-detail" aria-labelledby="detail-title" @close="emit('close')">
+  <dialog ref="dialog" class="detail-dialog square-detail" aria-labelledby="detail-title" @pointerdown="dismissActions" @cancel="dismissActions" @close="emit('close')">
     <div v-if="work" class="square-detail-layout">
       <section class="square-detail-media" aria-label="联文">
-        <CoupletArtwork :title="work.title || '未命名对联'" :upper="work.upperLine" :lower="work.lowerLine" theme="vermilion" />
+        <GalleryCover :work="work" />
         <div class="media-views"><button type="button" @click="previewArtwork">查看作品图片</button></div>
       </section>
       <section class="square-detail-info">
         <div class="square-detail-scroll">
           <header class="square-detail-header">
-            <span class="detail-avatar" aria-hidden="true">{{ work.author.loginName.slice(0, 1) }}</span>
-            <strong class="detail-author">{{ work.author.loginName }}</strong>
+            <AuthorAvatar :author="work.author" />
+            <strong class="detail-author">{{ work.author.nickname || work.author.loginName }}</strong>
+            <button v-if="work.author.id !== actor" type="button" class="follow-button" :disabled="busy"
+              :aria-pressed="work.author.followedByMe" :title="work.author.followedByMe ? '取消关注' : '关注作者'"
+              @click="toggleFollow">{{ work.author.followedByMe ? '已关注' : '＋ 关注' }}</button>
             <button type="button" class="detail-close" aria-label="关闭详情" @click="dialog?.close()">×</button>
           </header>
           <h2 id="detail-title">{{ work.title || '未命名对联' }}</h2>
@@ -139,12 +166,12 @@ function downloadArtwork() {
           <p v-if="error" class="detail-status" role="alert">{{ error }}
             <button type="button" class="quiet-button" :disabled="busy" @click="run(refresh)">刷新作品</button>
           </p>
-          <button type="button" class="quiet-button" :disabled="busy" @click="startReport()">举报作品</button>
-          <form v-if="reporting" @submit.prevent="sendReport">
+          <div class="detail-meta"><ReportActions @opened="reportMessage = ''" label="作品" :busy="busy" @report="startReport()" /></div>
+          <form v-if="reporting" class="detail-report" @submit.prevent="sendReport">
             <label>{{ reporting.targetType === 'WORK' ? '作品' : '评论' }}举报原因
-              <select v-model="reportReason"><option v-for="(name,code) in reasons" :key="code" :value="code">{{ name }}</option></select>
+              <select ref="reasonSelect" v-model="reportReason" required><option disabled value="">请选择举报原因</option><option v-for="(name,code) in reasons" :key="code" :value="code">{{ name }}</option></select>
             </label>
-            <button type="submit" :disabled="busy">提交举报</button>
+            <button type="submit" :disabled="busy || !reportReason">确认提交举报</button>
             <button type="button" :disabled="busy" @click="reporting = undefined">取消</button>
           </form>
           <p v-if="reportMessage" role="status">{{ reportMessage }}</p>
@@ -156,7 +183,7 @@ function downloadArtwork() {
                 <div><strong>{{ item.author.loginName }}</strong><p>{{ item.body }}</p></div>
                 <button v-if="item.author.id === actor" type="button" class="quiet-button" :disabled="busy"
                   aria-label="删除这条评论" @click="removeComment(item.id)">删除</button>
-                <button type="button" class="quiet-button" :disabled="busy" @click="startReport(item.id)">举报评论</button>
+                <ReportActions @opened="reportMessage = ''" label="评论" :busy="busy" @report="startReport(item.id)" />
               </li>
             </ul>
             <p v-else class="detail-empty">还没有评论。</p>
@@ -186,3 +213,4 @@ function downloadArtwork() {
     <PngPreview ref="preview" />
   </dialog>
 </template>
+

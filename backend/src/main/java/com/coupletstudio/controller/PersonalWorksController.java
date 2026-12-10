@@ -31,8 +31,8 @@ public class PersonalWorksController {
 
     @GetMapping
     PersonalWorks.Page list(Principal principal, @RequestParam(required = false) String cursor,
-                            @RequestParam(required = false) Integer limit) {
-        return works.list(accounts.activeId(principal.getName()), cursor, limit);
+                            @RequestParam(required = false) Integer limit, @RequestParam(defaultValue = "false") boolean draftsOnly) {
+        return works.list(accounts.activeId(principal.getName()), cursor, limit, draftsOnly);
     }
 
     @GetMapping("/{workId}")

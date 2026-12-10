@@ -32,12 +32,58 @@ public class Square {
         this.transactions = transactions;
     }
 
-    public Page<Work> list(long actor, String cursor, Integer limit) {
-        String scope = "square:works";
-        var boundary = boundary(scope, cursor);
+    public enum ConnectionType { FOLLOWING, FOLLOWERS }
+    public record Person(String id, String loginName, String nickname, String avatarUrl) {}
+
+    public Page<Person> connections(long actor, ConnectionType type, String query, Long after, Integer limit) {
         int count = Cursors.pageSize(limit);
-        var rows = square.list(actor, boundary.time(), boundary.id(), count + 1);
-        String next = rows.size() > count ? cursor(scope, rows.get(count - 1).publishedAt(), rows.get(count - 1).id()) : null;
+        var rows = square.connections(actor, type == ConnectionType.FOLLOWERS, query.strip(), after, count + 1);
+        var items = rows.stream().limit(count)
+                .map(row -> new Person(Long.toString(row.id()), row.loginName(), row.nickname(), row.avatarUrl())).toList();
+        return new Page<>(items, rows.size() > count ? items.getLast().id() : null);
+    }
+
+    public record ProfileStats(long following, long followers, long receivedLikes) {}
+
+    public ProfileStats profileStats(long actor) {
+        return square.profileStats(actor);
+    }
+
+    public enum Feed { ALL, PUBLISHED, LIKED }
+
+    public enum Order { TOP, LATEST, LIKES, COMMENTS }
+
+    public Page<Work> list(long actor, String cursor, Integer limit, Feed feed, WorkCategory category,
+                           WorkTags.Meaning meaning, WorkTags.Form form, WorkTags.Animal animal, Order order) {
+        String scope = String.join(":", "gallery", feed.name(), feed == Feed.ALL ? "" : Long.toString(actor),
+                order.name(), String.valueOf(category), String.valueOf(meaning), String.valueOf(form), String.valueOf(animal));
+        LocalDateTime before = null;
+        Long beforeId = null;
+        long score = 0;
+        if (cursor != null) {
+            var parts = Cursors.decode(scope, cursor).split("[|]", -1);
+            if (parts.length != 3) throw Cursors.invalid();
+            try {
+                score = Long.parseLong(parts[0]);
+                before = LocalDateTime.parse(parts[1]);
+                beforeId = Long.parseLong(parts[2]);
+                if (score < 0 || beforeId <= 0) throw Cursors.invalid();
+            } catch (java.time.DateTimeException | NumberFormatException invalid) { throw Cursors.invalid(); }
+        }
+        int count = Cursors.pageSize(limit);
+        var rows = square.list(actor, feed == Feed.PUBLISHED, feed == Feed.LIKED, category, meaning, form, animal,
+                animal == null ? null : animal.templateCode, order, score, before, beforeId, count + 1);
+        String next = null;
+        if (rows.size() > count) {
+            var last = rows.get(count - 1);
+            long lastScore = switch (order) {
+                case LIKES -> last.likeCount();
+                case COMMENTS -> last.commentCount();
+                case TOP -> last.likeCount() + 2 * last.commentCount();
+                case LATEST -> 0;
+            };
+            next = Cursors.encode(scope, lastScore + "|" + last.publishedAt() + "|" + last.id());
+        }
         return new Page<>(rows.stream().limit(count).map(Work::from).toList(), next);
     }
 
@@ -122,6 +168,17 @@ public class Square {
     private record Boundary(LocalDateTime time, Long id) {}
     public record Author(String id, String loginName) {}
     public record Page<T>(List<T> items, String nextCursor) {}
+    public record Follow(boolean followedByMe) {}
+
+    @Transactional
+    public Follow setFollow(long actor, long author, boolean followed) {
+        if (actor == author) throw new ApiException(HttpStatus.BAD_REQUEST, "SELF_FOLLOW_NOT_ALLOWED", "无法关注自己。");
+        square.lockAuthor(author).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "作者不可用。"));
+        if (followed) square.follow(actor, author);
+        else square.unfollow(actor, author);
+        return new Follow(followed);
+    }
+
     public record Like(boolean likedByMe, long likeCount) {}
     public record PostedComment(String commentId, String reviewStatus) {}
     public record Comment(String id, Author author, String body, Instant createdAt) {
@@ -130,12 +187,13 @@ public class Square {
                     row.body(), row.createdAt().toInstant(ZoneOffset.UTC));
         }
     }
-    public record Work(String id, Author author, String title, String description, String upperLine, String lowerLine,
-                       String theme, String rhymeStandard, String templateVersionId, String publicSubmissionId,
+    public record WorkAuthor(String id, String loginName, String nickname, String avatarUrl, boolean followedByMe) {}
+    public record Work(String id, WorkAuthor author, String title, String description, String upperLine, String lowerLine,
+                       WorkCategory squareCategory, String theme, String rhymeStandard, String templateVersionId, String publicSubmissionId,
                        Instant publishedAt, long likeCount, boolean likedByMe, long commentCount) {
         static Work from(SquareMapper.WorkRow row) {
-            return new Work(row.id().toString(), new Author(row.authorId().toString(), row.loginName()), row.title(),
-                    row.description(), row.upperLine(), row.lowerLine(), row.theme(), row.rhymeStandard(),
+            return new Work(row.id().toString(), new WorkAuthor(row.authorId().toString(), row.loginName(), row.nickname(), row.avatarUrl(), row.followedByMe()), row.title(),
+                    row.description(), row.upperLine(), row.lowerLine(), row.squareCategory(), row.theme(), row.rhymeStandard(),
                     version(row.templateVersionId()), row.publicSubmissionId().toString(),
                     row.publishedAt().toInstant(ZoneOffset.UTC), row.likeCount(), row.likedByMe(), row.commentCount());
         }

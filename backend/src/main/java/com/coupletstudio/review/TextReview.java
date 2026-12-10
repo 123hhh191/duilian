@@ -2,6 +2,7 @@ package com.coupletstudio.review;
 
 import com.coupletstudio.model.DeepSeekClient;
 import com.coupletstudio.web.ApiException;
+import com.coupletstudio.work.WorkTags;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.text.Normalizer;
 import java.util.Locale;
@@ -40,7 +41,7 @@ public class TextReview {
 
     // 不在业务写入事务里等待模型，失败的审计也独立于本次作品写入。
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public void requirePass(long actor, Long work, Scope scope, Map<String, String> fields) {
+    public WorkTags requirePass(long actor, Long work, Scope scope, Map<String, String> fields) {
         Verdict verdict = inspect(scope, fields);
         if (verdict.ruleId() != null) {
             reviews.auditKeyword(actor, work, scope.name(), verdict.ruleId(), verdict.normalizedWord());
@@ -48,7 +49,7 @@ public class TextReview {
             reviews.audit(actor, work, scope.name(), verdict.decision(), verdict.category(), null);
         }
         switch (verdict.decision()) {
-            case "ALLOW" -> { }
+            case "ALLOW" -> { return verdict.tag(); }
             case "BLOCK" -> throw blocked();
             case "REVIEW" -> throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "CONTENT_REVIEW_REQUIRED",
                     "这段内容需要进一步确认，暂未保存。请修改后重新提交。");
@@ -73,11 +74,18 @@ public class TextReview {
         if (!modelSlots.tryAcquire()) return new Verdict("ERROR", "BUSY");
         try {
             var input = json.valueToTree(Map.of("scope", scope.name(), "fields", fields));
-            var output = model.complete(INSTRUCTIONS, input.toString(), 180);
+            boolean tagWork = scope == Scope.DRAFT || scope == Scope.PUBLICATION;
+            String instructions = INSTRUCTIONS + (tagWork ? " 对通过的作品：" + WorkTags.instructions() +
+                    " 不通过时只输出 decision 和 category。" : "");
+            var output = model.complete(instructions, input.toString(), 180);
             var decision = output.path("decision").asText();
             var category = output.path("category").asText();
-            if (output.size() == 2 && ("ALLOW".equals(decision) && "SAFE".equals(category)
-                    || ("BLOCK".equals(decision) || "REVIEW".equals(decision)) && CATEGORIES.contains(category))) {
+            if ("ALLOW".equals(decision) && "SAFE".equals(category)) {
+                WorkTags tag = tagWork ? WorkTags.parse(output, fields.getOrDefault("upperLine", ""), fields.getOrDefault("lowerLine", "")) : null;
+                if (tagWork && tag != null && output.size() == 5) return new Verdict(decision, category, null, null, tag);
+                if (!tagWork && output.size() == 2) return new Verdict(decision, category);
+            }
+            if (output.size() == 2 && ("BLOCK".equals(decision) || "REVIEW".equals(decision)) && CATEGORIES.contains(category)) {
                 return new Verdict(decision, category);
             }
             return new Verdict("ERROR", "INVALID_OUTPUT");
@@ -98,7 +106,8 @@ public class TextReview {
     }
 
     public enum Scope { DRAFT, PUBLICATION, COMMENT, REPORT }
-    public record Verdict(String decision, String category, Long ruleId, String normalizedWord) {
+    public record Verdict(String decision, String category, Long ruleId, String normalizedWord, WorkTags tag) {
+        public Verdict(String decision, String category, Long ruleId, String normalizedWord) { this(decision, category, ruleId, normalizedWord, null); }
         public Verdict(String decision, String category) { this(decision, category, null, null); }
     }
 }

@@ -70,6 +70,15 @@ class TextReviewTest {
         assertEquals(List.of(new Audit("ERROR", "INVALID_OUTPUT", null), new Audit("ERROR", "SERVICE_ERROR", null)), logs);
     }
 
+    @Test
+    void workRequiresAnAllowedTagInTheSameReview() {
+        output = json.createObjectNode().put("decision", "ALLOW").put("category", "SAFE").put("tag", "山水四时").put("animal","无").put("meaning","闲适寄情");
+        assertEquals("山水四时", review.requirePass(1, null, TextReview.Scope.DRAFT, Map.of("upperLine", "山水")).topic().name());
+        assertEquals(1, modelCalls);
+        output = json.createObjectNode().put("decision", "ALLOW").put("category", "SAFE").put("tag", "随意标签");
+        assertThrows(ApiException.class, () -> review.requirePass(1, null, TextReview.Scope.PUBLICATION, Map.of()));
+    }
+
     private void inspect(String text) {
         review.requirePass(1, 2L, TextReview.Scope.COMMENT, Map.of("body", text));
     }

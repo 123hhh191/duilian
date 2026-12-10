@@ -34,10 +34,9 @@ public class Publications {
         var draft = drafts.findOwned(actor, work).orElseThrow(PersonalWorks::missing);
         if (!Objects.equals(before.draftRevisionId(), draft.revisionId())) throw PersonalWorks.versionConflict();
         requireVersion(draft, version);
-        if (draft.textCheckedAt() == null) {
-            // 老版本草稿在本阶段之前入库，首次公开前补审。
-            review.requirePass(actor, work, TextReview.Scope.PUBLICATION, draft.input().reviewFields());
-        }
+        boolean needsReview = draft.textCheckedAt() == null || draft.tags() == null;
+        var category = needsReview ? review.requirePass(actor, work, TextReview.Scope.PUBLICATION, draft.input().reviewFields())
+                : draft.tags();
         return transactions.execute(status -> {
             var locked = lockOwned(actor, work);
             assertPublishable(locked);
@@ -46,11 +45,11 @@ public class Publications {
                 throw new ApiException(HttpStatus.CONFLICT, "PUBLICATION_CHANGED", "作品已撤回或发布状态已变更，请刷新后重试。");
             }
             var current = drafts.findOwned(actor, work).orElseThrow(PersonalWorks::missing);
+            if (needsReview) drafts.noteChecked(draft.revisionId(), category);
             if (locked.publicSubmissionId() != null && Objects.equals(locked.publicSubmissionId(), current.latestSubmissionId())
                     && Objects.equals(draft.revisionNo(), current.submittedRevisionNo())) {
                 return new Submission(locked.publicSubmissionId().toString(), version, "APPROVED");
             }
-            if (current.textCheckedAt() == null) drafts.noteChecked(draft.revisionId());
             return expose(locked, draft.revisionId(), draft.revisionNo());
         });
     }

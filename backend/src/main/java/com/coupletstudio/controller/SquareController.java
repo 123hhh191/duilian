@@ -2,6 +2,8 @@ package com.coupletstudio.controller;
 
 import com.coupletstudio.account.Accounts;
 import com.coupletstudio.work.Square;
+import com.coupletstudio.work.WorkCategory;
+import com.coupletstudio.work.WorkTags;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.security.Principal;
@@ -20,10 +22,31 @@ public class SquareController {
         this.square = square;
     }
 
+    @GetMapping("/profile/connections")
+    Square.Page<Square.Person> connections(Principal principal, @RequestParam Square.ConnectionType type,
+            @RequestParam(defaultValue = "") String query, @RequestParam(required = false) Long after,
+            @RequestParam(required = false) Integer limit) {
+        return square.connections(actor(principal), type, query, after, limit);
+    }
+
+    @GetMapping("/profile/stats")
+    Square.ProfileStats profileStats(Principal principal) {
+        return square.profileStats(actor(principal));
+    }
+
+    @GetMapping("/square/categories")
+    WorkCategory[] categories() { return WorkCategory.values(); }
+
     @GetMapping("/square/works")
     Square.Page<Square.Work> list(Principal principal, @RequestParam(required = false) String cursor,
-                                 @RequestParam(required = false) Integer limit) {
-        return square.list(actor(principal), cursor, limit);
+                                 @RequestParam(required = false) Integer limit,
+                                 @RequestParam(defaultValue = "ALL") Square.Feed feed,
+                                 @RequestParam(required = false) WorkCategory category,
+                                 @RequestParam(required = false) WorkTags.Meaning meaning,
+                                 @RequestParam(required = false) WorkTags.Form form,
+                                 @RequestParam(required = false) WorkTags.Animal animal,
+                                 @RequestParam(defaultValue = "LATEST") Square.Order sort) {
+        return square.list(actor(principal), cursor, limit, feed, category, meaning, form, animal, sort);
     }
 
     @GetMapping("/square/works/{workId}")
@@ -57,6 +80,16 @@ public class SquareController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void delete(Principal principal, @PathVariable long commentId) {
         square.deleteComment(actor(principal), commentId);
+    }
+
+    @PutMapping("/authors/{authorId}/follow")
+    Square.Follow follow(Principal principal, @PathVariable long authorId) {
+        return square.setFollow(actor(principal), authorId, true);
+    }
+
+    @DeleteMapping("/authors/{authorId}/follow")
+    Square.Follow unfollow(Principal principal, @PathVariable long authorId) {
+        return square.setFollow(actor(principal), authorId, false);
     }
 
     private long actor(Principal principal) {
