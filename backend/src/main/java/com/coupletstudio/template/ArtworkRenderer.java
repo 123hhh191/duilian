@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,7 +31,7 @@ import org.springframework.stereotype.Service;
 public class ArtworkRenderer {
     private static final Pattern GRAPHEME = Pattern.compile("\\X");
     private static final Set<String> SUPPORTED_LAYOUTS = Set.of("vertical-v1", "vertical-v2");
-    private final Semaphore renderSlots = new Semaphore(2);
+    private final Semaphore renderSlots = new Semaphore(2, true);
     private final TemplateAssets assets;
     private final ArtworkLayouts layouts;
     private final ObjectMapper json;
@@ -48,7 +49,14 @@ public class ArtworkRenderer {
         var layout = layout(version);
         var upper = characters(upperLine, layout.capacity());
         var lower = characters(lowerLine, layout.capacity());
-        if (!renderSlots.tryAcquire()) throw unavailable("RENDER_BUSY", "图片正在生成，请稍后重试。");
+        try {
+            if (!renderSlots.tryAcquire(10, TimeUnit.SECONDS)) {
+                throw unavailable("RENDER_BUSY", "图片正在生成，请稍后重试。");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw unavailable("RENDER_BUSY", "图片生成已中断，请重试。");
+        }
         try {
             var canvas = new BufferedImage(layout.width(), layout.height(), BufferedImage.TYPE_INT_ARGB);
             var graphics = canvas.createGraphics();
