@@ -1,6 +1,7 @@
 package com.coupletstudio.controller;
 
 import com.coupletstudio.model.ModelSettings;
+import com.coupletstudio.model.DeepSeekCredential;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -12,7 +13,25 @@ import org.springframework.web.bind.annotation.*;
 public class ModelConfigController {
     private final ModelSettings settings;
 
-    public ModelConfigController(ModelSettings settings) { this.settings = settings; }
+    private final DeepSeekCredential credential;
+
+    public ModelConfigController(ModelSettings settings, DeepSeekCredential credential) {
+        this.settings = settings;
+        this.credential = credential;
+    }
+
+    @GetMapping("/credential")
+    Map<String, String> credentialStatus() { return Map.of("source", credential.source()); }
+
+    @PutMapping("/credential")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void saveCredential(@RequestBody ObjectNode body) {
+        credential.save(body.path("apiKey").textValue());
+    }
+
+    @DeleteMapping("/credential")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void clearCredential() { credential.clear(); }
 
     @GetMapping
     ModelSettings.ConfigPage list(@RequestParam(required = false) String cursor, @RequestParam(required = false) Integer limit) {

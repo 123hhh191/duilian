@@ -125,7 +125,7 @@ public class ModelSettings {
     private static void validateFields(ObjectNode body, Set<String> allowed) {
         if (body.isEmpty()) throw invalid("请提供要保存的模型配置。");
         for (var names = body.fieldNames(); names.hasNext();) {
-            if (!allowed.contains(names.next())) throw invalid("请求包含不支持的模型配置字段。DeepSeek 凭据通过环境变量设置。");
+            if (!allowed.contains(names.next())) throw invalid("请求包含不支持的模型配置字段。DeepSeek 凭据请在 API Key 配置中单独设置。");
         }
     }
 

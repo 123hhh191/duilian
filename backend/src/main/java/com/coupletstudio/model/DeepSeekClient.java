@@ -13,7 +13,8 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.util.function.Supplier;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -28,14 +29,23 @@ public class DeepSeekClient {
     public static final String PROVIDER = "DEEPSEEK";
     public static final String MODEL = "deepseek-flash";
     public static final String ENDPOINT = "https://api.deepseek.com/chat/completions";
-    public static final String CREDENTIAL_REF = "env:DEEPSEEK_API_KEY";
+    public static final String CREDENTIAL_REF = "db:deepseek_credential";
 
     private final RestClient client;
-    private final String apiKey;
+    private final Supplier<String> credential;
     private final ObjectMapper json;
 
-    public DeepSeekClient(@Value("${DEEPSEEK_API_KEY:}") String apiKey, ObjectMapper json) {
-        this.apiKey = apiKey.strip();
+    @Autowired
+    public DeepSeekClient(DeepSeekCredential credential, ObjectMapper json) {
+        this(credential::resolve, json);
+    }
+
+    public DeepSeekClient(String apiKey, ObjectMapper json) {
+        this(() -> apiKey == null ? "" : apiKey.strip(), json);
+    }
+
+    private DeepSeekClient(Supplier<String> credential, ObjectMapper json) {
+        this.credential = credential;
         this.json = json;
         var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(10));
         // Windows 下默认使用系统信任根，显式指定 Java 信任库时沿用该配置。
@@ -46,10 +56,11 @@ public class DeepSeekClient {
         this.client = RestClient.builder().requestFactory(requests).build();
     }
 
-    public boolean configured() { return !apiKey.isBlank(); }
+    public boolean configured() { return !credential.get().isBlank(); }
 
     public JsonNode complete(String instructions, String input, int maxTokens) {
-        if (!configured()) throw new ModelFailure(false, "服务端未配置 DeepSeek 凭据。");
+        String apiKey = credential.get();
+        if (apiKey.isBlank()) throw new ModelFailure(false, "服务端未配置 DeepSeek 凭据。");
         try {
             JsonNode response = client.post().uri(ENDPOINT).headers(headers -> headers.setBearerAuth(apiKey))
                     .contentType(MediaType.APPLICATION_JSON)

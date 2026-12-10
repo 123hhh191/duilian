@@ -6,6 +6,24 @@ type ModelConfig = { id: string; configKey: string; versionNo: number; modelName
   credentialConfigured: boolean; settings: { maxTokens?: number } | null }
 type ModelPage = { items: ModelConfig[]; nextCursor: string | null; activeConfigId: string | null }
 const page = ref<ModelPage>({ items: [], nextCursor: null, activeConfigId: null })
+type CredentialSource = 'ADMIN' | 'ERROR' | 'NONE'
+const source = ref<CredentialSource>()
+const sourceLabels = { ADMIN: '管理端设置', ERROR: '凭据读取失败，请恢复主密钥或重新配置', NONE: '未配置' }
+const secret = ref('')
+const notice = ref('')
+async function loadSource() {
+  source.value = (await api<{ source: CredentialSource }>('/admin/model-configs/credential')).source
+}
+
+async function updateCredential(clear = false) {
+  if (clear && !window.confirm('清除管理端保存的 API Key？创作和模型审核将暂停，直到重新配置。')) return
+  await run(async () => {
+    await api('/admin/model-configs/credential', clear ? 'DELETE' : 'PUT', clear ? undefined : { apiKey: secret.value })
+    secret.value = ''
+    notice.value = clear ? '已清除管理端密钥。' : 'API Key 已保存，下次模型请求生效。'
+    await Promise.all([loadSource(), load()])
+  })
+}
 const key = ref('deepseek')
 const maxTokens = ref(1200)
 const editing = ref<ModelConfig>()
@@ -13,6 +31,7 @@ const busy = ref(false)
 const error = ref('')
 
 async function run(action: () => Promise<void>) {
+  notice.value = ''
   error.value = ''
   busy.value = true
   try { await action() }
@@ -51,12 +70,19 @@ function edit(config: ModelConfig) {
   maxTokens.value = config.settings?.maxTokens ?? 1200
 }
 
-onMounted(() => run(load))
+onMounted(() => run(async () => { await Promise.all([loadSource(), load()]) }))
 </script>
 
 <template>
   <section aria-labelledby="models-heading">
     <h1 id="models-heading">大模型配置</h1>
+    <form class="model-form" @submit.prevent="updateCredential()">
+      <label>DeepSeek API Key<input v-model.trim="secret" type="password" maxlength="1024" autocomplete="new-password" spellcheck="false" placeholder="输入新的 API Key"></label>
+      <button class="secondary-button" :disabled="busy || !secret">保存密钥</button>
+      <button v-if="source === 'ADMIN' || source === 'ERROR'" type="button" class="secondary-button" :disabled="busy" @click="updateCredential(true)">清除管理端密钥</button>
+      <p v-if="source">当前凭据来源：{{ sourceLabels[source] }} · 所有 DeepSeek 配置共用</p>
+    </form>
+    <p v-if="notice" role="status">{{ notice }}</p>
     <form class="model-form" @submit.prevent="save">
       <label v-if="!editing">配置键<input v-model.trim="key" required maxlength="100"></label>
       <p v-else>基于 {{ editing.configKey }} v{{ editing.versionNo }} 建立新版本</p>
@@ -66,19 +92,19 @@ onMounted(() => run(load))
     </form>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="!page.items.length && !busy && !error">还没有模型配置。</p>
-    <table v-else-if="page.items.length" class="model-list">
+    <div v-else-if="page.items.length" class="admin-table-wrap"><table class="admin-table model-list">
       <thead><tr><th>配置</th><th>模型</th><th>凭据</th><th>状态</th><th>操作</th></tr></thead>
       <tbody><tr v-for="item in page.items" :key="item.id">
         <td>{{ item.configKey }} v{{ item.versionNo }}</td><td>{{ item.modelName }}</td>
         <td>{{ item.credentialConfigured ? '已配置' : '未配置' }}</td><td>{{ item.active ? '已启用' : '未启用' }}</td>
         <td>
           <button type="button" class="secondary-button" :disabled="busy" @click="edit(item)">编辑</button>
-          <button type="button" class="secondary-button" :disabled="busy || !item.credentialConfigured" @click="activate(item.active ? undefined : item.id)">
+          <button type="button" class="secondary-button" :disabled="busy || (!item.active && !item.credentialConfigured)" @click="activate(item.active ? undefined : item.id)">
             {{ item.active ? '停用' : '启用' }}
           </button>
         </td>
       </tr></tbody>
-    </table>
+    </table></div>
     <button v-if="page.nextCursor" type="button" class="secondary-button" :disabled="busy" @click="run(() => load(page.nextCursor ?? undefined))">加载更多</button>
   </section>
 </template>
@@ -86,8 +112,8 @@ onMounted(() => run(load))
 <style scoped>
 .model-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 20px; }
 .model-form label { display: grid; gap: 5px; }
-.model-form input { padding: 8px; border: 1px solid #cbc2b8; border-radius: 5px; }
+.model-form input { padding: 8px; border: 1px solid var(--edge); border-radius: 5px; }
 .model-list { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-.model-list th, .model-list td { padding: 10px; text-align: left; border-bottom: 1px solid #ddd4c9; }
+.model-list th, .model-list td { padding: 10px; text-align: left; border-bottom: 1px solid var(--edge); }
 .model-list td button + button { margin-left: 6px; }
 </style>

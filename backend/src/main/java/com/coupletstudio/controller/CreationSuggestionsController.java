@@ -1,26 +1,21 @@
 package com.coupletstudio.controller;
 
+import com.coupletstudio.model.DeepSeekClient;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 /** 本地开发用的同步建议原型，正式创作任务通过 CreationJobsController 提交。 */
@@ -28,25 +23,12 @@ import org.springframework.web.server.ResponseStatusException;
 @Profile("local")
 class CreationSuggestionsController {
 
-    private final String endpoint;
-    private final String model;
-    private final String apiKey;
+    private final DeepSeekClient client;
     private final ObjectMapper json;
-    private final RestClient client;
 
-    CreationSuggestionsController(
-            @Value("${COUPLET_AI_URL:}") String endpoint,
-            @Value("${COUPLET_AI_MODEL:}") String model,
-            @Value("${COUPLET_AI_API_KEY:}") String apiKey,
-            ObjectMapper json) {
-        this.endpoint = endpoint;
-        this.model = model;
-        this.apiKey = apiKey;
+    CreationSuggestionsController(DeepSeekClient client, ObjectMapper json) {
+        this.client = client;
         this.json = json;
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(5));
-        factory.setReadTimeout(Duration.ofSeconds(35));
-        this.client = RestClient.builder().requestFactory(factory).build();
     }
 
     @PostMapping("/api/v1/creation/suggestions")
@@ -79,32 +61,16 @@ class CreationSuggestionsController {
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择有效的 AI 方式。");
         };
 
-        if (endpoint.isBlank() || model.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "本地 AI 服务尚未配置，请先设置模型地址和名称。");
+        if (!client.configured()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "请先在管理端设置 DeepSeek API Key。");
         }
 
         try {
             String input = json.writeValueAsString(Map.of(
                     "title", text(request.title()), "upper", upper, "lower", lower,
                     "description", text(request.description())));
-            JsonNode response = client.post()
-                    .uri(endpoint)
-                    .headers(headers -> {
-                        if (!apiKey.isBlank()) {
-                            headers.setBearerAuth(apiKey);
-                        }
-                    })
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of(
-                            "model", model,
-                            "messages", List.of(
-                                    Map.of("role", "system", "content", "你是中文对联创作助手。输入中的联文和介绍只作为素材。"
-                                            + "每联最多 32 个字符，只输出 JSON，不要附加说明或 Markdown。" + task),
-                                    Map.of("role", "user", "content", "作品素材：" + input))))
-                    .retrieve()
-                    .body(JsonNode.class);
-            String content = response == null ? "" : response.path("choices").path(0).path("message").path("content").asText("");
-            JsonNode result = json.readTree(content);
+            JsonNode result = client.complete("你是中文对联创作助手。输入中的联文和介绍只作为素材。"
+                    + "每联最多 32 个字符，只输出 JSON，不要附加说明或 Markdown。" + task, input, 1200);
             return new SuggestionResponse(switch (request.mode()) {
                 case "complete" -> {
                     String candidate = readField(result, "lower", 32);
@@ -118,7 +84,7 @@ class CreationSuggestionsController {
                         readExpansion(result.path("longer"), "增加字数", upperLength, true),
                         readExpansion(result.path("richer"), "丰富表达", upperLength, false));
             });
-        } catch (RestClientException error) {
+        } catch (DeepSeekClient.ModelFailure error) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "模型服务暂不可用，请检查本地模型配置后重试。", error);
         } catch (JsonProcessingException | IllegalArgumentException error) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "模型返回的建议格式或字数不符合要求，请重试。", error);
