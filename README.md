@@ -49,6 +49,27 @@ mvn.cmd spring-boot:run
 
 `com.coupletstudio.persistence.entity` 包包含 19 张表对应的 Java 记录类，`com.coupletstudio.persistence.mapper` 包包含相应的 MyBatis 接口。`findById` 返回 `Optional`，复合主键按列传参。完整持久层使用 MySQL；H2 配置用于本地应用和接口检查。
 
+### 克隆后初始化演示数据
+
+准备运行中的 MySQL 8 Docker 容器（默认名为 `mysql8`，容器内已设置 `MYSQL_ROOT_PASSWORD`），并确认 WSL Ubuntu 可运行 `docker exec`。从项目根目录在 PowerShell 执行：
+
+```powershell
+wsl -d Ubuntu -- bash scripts/init-db.sh init
+```
+
+脚本创建默认库 `intelligent_couplet`、导入 V11 表结构与 Flyway 迁移记录、4 位虚构作者和 12 副已发布对联，并从仓库校验、安装 12 张生肖模板到底图目录 `backend/couplet-assets.local`。使用另一个库名时，在 `init` 后追加库名，并调整后端的 `COUPLET_DB_URL`。脚本遇到已有同名数据库会停止。容器名称可通过执行脚本的 Linux 环境变量 `MYSQL_CONTAINER` 指定。
+
+按上文使用 MySQL 启动后端和前端。首次访问时自行注册普通账号即可浏览广场。演示作者仅用于展示作品；管理员由上文的启动口令初始化。需要 AI 功能时，由本实例管理员录入 DeepSeek API Key。
+
+### 本机私有快照
+
+以下命令导出当前数据并恢复到另一个新库。私有快照 `scripts/database.local/current.sql.gz` 包含账号哈希和登录会话，受 Git 忽略规则保护。快照保留 DeepSeek 凭据表结构，凭据值为空。迁机恢复私有快照时也需单独复制对应的模板素材目录。
+
+```powershell
+wsl -d Ubuntu -- bash scripts/init-db.sh snapshot intelligent_couplet
+wsl -d Ubuntu -- bash scripts/init-db.sh restore intelligent_couplet_copy
+```
+
 ## 生肖模板和 PNG 导出
 
 管理员在 `/admin/templates` 上传、预览和启用底图。底图为 1800 × 1500 像素的 PNG，单张上限 8 MB。工作台可切换模板、预览并直接下载，也可保存后在「我的作品」里按保存时的版本出图。
