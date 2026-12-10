@@ -45,7 +45,7 @@ public class ArtworkRenderer {
         fonts = loadFonts(fontPath);
     }
 
-    public byte[] png(String upperLine, String lowerLine, TemplateVersion version, boolean preview) {
+    public byte[] png(String title, String upperLine, String lowerLine, TemplateVersion version, boolean preview) {
         var layout = layout(version);
         var upper = characters(upperLine, layout.capacity());
         var lower = characters(lowerLine, layout.capacity());
@@ -66,6 +66,7 @@ public class ArtworkRenderer {
                 graphics.setColor(new Color(layout.ink()));
                 graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                 graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+                drawTitle(graphics, title, layout);
                 int count = Math.max(upper.size(), lower.size());
                 int cell = Math.min(Math.min(layout.left().height(), layout.right().height()) / count,
                         Math.min(layout.left().width(), layout.right().width()));
@@ -120,6 +121,26 @@ public class ArtworkRenderer {
         }
         if (parts.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "请输入上下联。");
         return parts;
+    }
+
+    private void drawTitle(Graphics2D graphics, String title, ArtworkLayouts.Layout layout) {
+        if (title == null || title.isBlank()) return;
+        String text = title.strip().replaceAll("\\s+", " ");
+        Font face = fonts.stream().filter(font -> font.canDisplayUpTo(text) == -1).findFirst()
+                .orElse(new Font(Font.SERIF, Font.PLAIN, 1));
+        var context = graphics.getFontRenderContext();
+        var heading = new java.awt.font.TextLayout(text, face.deriveFont(layout.height() * 0.048f), context);
+        var bounds = heading.getBounds();
+        if (bounds.isEmpty()) return;
+        double scale = Math.min(1, layout.width() * 0.205 / bounds.getWidth());
+        var centered = (Graphics2D) graphics.create();
+        try {
+            centered.translate(layout.width() / 2.0, layout.height() * 0.082);
+            centered.scale(scale, scale);
+            heading.draw(centered, (float) -bounds.getCenterX(), (float) -bounds.getCenterY());
+        } finally {
+            centered.dispose();
+        }
     }
 
     private void drawLine(Graphics2D graphics, List<String> parts, Region region, int rows, int spacing, int fontSize) {

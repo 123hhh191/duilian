@@ -59,6 +59,10 @@ public interface SquareMapper {
             "<when test='order.name() == &quot;COMMENTS&quot;'>comment_count</when>",
             "<when test='order.name() == &quot;TOP&quot;'>like_count + 2 * comment_count</when>",
             "<otherwise>0</otherwise></choose> AS ranking FROM (", CARD, VISIBLE,
+            "<if test='term != &quot;&quot;'> AND (LOCATE(LOWER(#{term}), LOWER(r.title)) &gt; 0",
+            "OR LOCATE(LOWER(#{term}), LOWER(r.upper_line)) &gt; 0 OR LOCATE(LOWER(#{term}), LOWER(r.lower_line)) &gt; 0",
+            "OR LOCATE(LOWER(#{term}), LOWER(r.theme)) &gt; 0 OR LOCATE(LOWER(#{term}), LOWER(a.nickname)) &gt; 0",
+            "OR LOCATE(LOWER(#{term}), LOWER(a.login_name)) &gt; 0)</if>",
             "<if test='meaning != null'> AND r.square_meaning=#{meaning}</if>",
             "<if test='form != null'> AND r.square_form=#{form}</if>",
             "<if test='animal != null'> AND (r.square_animal=#{animal} OR EXISTS (SELECT 1 FROM template_version tv",
@@ -73,7 +77,7 @@ public interface SquareMapper {
     List<WorkRow> list(@Param("actor") long actor, @Param("published") boolean published, @Param("liked") boolean liked,
                        @Param("category") WorkCategory category, @Param("meaning") WorkTags.Meaning meaning,
                        @Param("form") WorkTags.Form form, @Param("animal") WorkTags.Animal animal,
-                       @Param("templateCode") String templateCode, @Param("order") Square.Order order,
+                       @Param("templateCode") String templateCode, @Param("term") String term, @Param("order") Square.Order order,
                        @Param("score") long score, @Param("before") LocalDateTime before,
                        @Param("beforeId") Long beforeId, @Param("limit") int limit);
 

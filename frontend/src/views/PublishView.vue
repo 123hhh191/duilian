@@ -36,9 +36,10 @@ const preview = ref<InstanceType<typeof PngPreview>>()
 const downloading = ref(false)
 const historical = computed(() => templateVersionId.value === savedWork.value?.templateVersionId
   && !!templateVersionId.value && !templates.value.some(option => option.templateVersionId === templateVersionId.value))
-const savedLinesMatch = computed(() => draft.value.upper === savedWork.value?.upperLine && draft.value.lower === savedWork.value?.lowerLine)
+const savedArtworkMatches = computed(() => draft.value.title.trim() === (savedWork.value?.title ?? "").trim()
+  && draft.value.upper === savedWork.value?.upperLine && draft.value.lower === savedWork.value?.lowerLine)
 const canRender = computed(() => ready.value && !workLoading.value && (!route.query.workId || !!savedWork.value)
-  && (!historical.value || savedLinesMatch.value))
+  && (!historical.value || savedArtworkMatches.value))
 
 async function loadTemplates() {
   templatesLoading.value = true
@@ -58,6 +59,7 @@ async function renderImage(format: 'preview' | 'png', signal?: AbortSignal) {
   try {
     if (historical.value && savedWork.value) return await apiPng('/works/' + savedWork.value.id + '/' + format, 'GET', undefined, signal)
     return await apiPng('/creation/' + format, 'POST', {
+      title: draft.value.title,
       upperLine: draft.value.upper, lowerLine: draft.value.lower, templateVersionId: templateVersionId.value,
     }, signal)
   } catch (cause) {
@@ -88,13 +90,13 @@ const templateName = computed(() => {
   const item = templates.value.find(option => option.templateVersionId === templateVersionId.value)
   return item ? zodiacNames[item.zodiacCode] + '年生肖' : historical.value ? '历史模板' : '默认竖排'
 })
-watch([templateVersionId, () => draft.value.upper, () => draft.value.lower, templatesLoading,
-  workLoading, historical, savedLinesMatch, () => route.query.workId], (_, __, onCleanup) => {
+watch([templateVersionId, () => draft.value.title, () => draft.value.upper, () => draft.value.lower, templatesLoading,
+  workLoading, historical, savedArtworkMatches, () => route.query.workId], (_, __, onCleanup) => {
   liveImage.value = ''
   liveError.value = ''
   liveLoading.value = false
   if (templatesLoading.value || workLoading.value || (route.query.workId && !savedWork.value)) return
-  if (historical.value && !savedLinesMatch.value) return
+  if (historical.value && !savedArtworkMatches.value) return
   const controller = new AbortController()
   let url = ''
   liveLoading.value = true
@@ -102,6 +104,7 @@ watch([templateVersionId, () => draft.value.upper, () => draft.value.lower, temp
     try {
       const blob = historical.value ? await renderImage('preview', controller.signal) :
         await apiPng('/creation/preview', 'POST', {
+          title: draft.value.title,
           upperLine: draft.value.upper.trim() || '春满人间千门喜',
           lowerLine: draft.value.lower.trim() || '福临庭院万象新',
           templateVersionId: templateVersionId.value,
@@ -336,7 +339,7 @@ onUnmounted(() => { closeAi(); keywordRequest?.abort() })
         <div class="proof-heading"><h2>成图预览</h2><span>{{ templateName }}{{ sample ? ' · 示例联文' : '' }}</span></div>
         <div class="proof-image" :aria-busy="liveLoading">
           <img v-if="liveImage" :src="liveImage" :alt="templateName + '对联预览'">
-          <span v-else role="status">{{ liveError || (historical && !savedLinesMatch ? '保存修改后可预览历史模板' : '正在准备预览…') }}</span>
+          <span v-else role="status">{{ liveError || (historical && !savedArtworkMatches ? '保存修改后可预览历史模板' : '正在准备预览…') }}</span>
         </div>
         <fieldset class="template-options" :disabled="templatesLoading || workLoading || saving">
           <legend>图片模板</legend>

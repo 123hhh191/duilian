@@ -54,9 +54,11 @@ public class Square {
     public enum Order { TOP, LATEST, LIKES, COMMENTS }
 
     public Page<Work> list(long actor, String cursor, Integer limit, Feed feed, WorkCategory category,
-                           WorkTags.Meaning meaning, WorkTags.Form form, WorkTags.Animal animal, Order order) {
+                           WorkTags.Meaning meaning, WorkTags.Form form, WorkTags.Animal animal, Order order, String query) {
+        String term = query.strip();
         String scope = String.join(":", "gallery", feed.name(), feed == Feed.ALL ? "" : Long.toString(actor),
                 order.name(), String.valueOf(category), String.valueOf(meaning), String.valueOf(form), String.valueOf(animal));
+        if (!term.isEmpty()) scope += ":q:" + java.util.UUID.nameUUIDFromBytes(term.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         LocalDateTime before = null;
         Long beforeId = null;
         long score = 0;
@@ -72,7 +74,7 @@ public class Square {
         }
         int count = Cursors.pageSize(limit);
         var rows = square.list(actor, feed == Feed.PUBLISHED, feed == Feed.LIKED, category, meaning, form, animal,
-                animal == null ? null : animal.templateCode, order, score, before, beforeId, count + 1);
+                animal == null ? null : animal.templateCode, term, order, score, before, beforeId, count + 1);
         String next = null;
         if (rows.size() > count) {
             var last = rows.get(count - 1);

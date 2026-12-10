@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, type SessionAccount } from '../api'
 import AuthorAvatar from '../components/AuthorAvatar.vue'
@@ -60,11 +60,14 @@ function reset() {
   filters.value = {...defaults}
   reloadFilters()
 }
-const results = computed(() => {
-  const term = query.value.trim().toLowerCase()
-  return items.value.filter(work => !term
-    || [work.title, work.upperLine, work.lowerLine, work.theme, work.author.nickname, work.author.loginName]
-      .some(text => text?.toLowerCase().includes(term)))
+watch(() => query.value.trim(), (_, __, cleanup) => {
+  pending?.abort()
+  items.value = []
+  next.value = null
+  error.value = ''
+  loading.value = true
+  const timer = window.setTimeout(() => load(), 220)
+  cleanup(() => clearTimeout(timer))
 })
 
 async function load(cursor?: string) {
@@ -75,6 +78,7 @@ async function load(cursor?: string) {
   error.value = ''
   try {
     const params = new URLSearchParams()
+    if (query.value.trim()) params.set('query', query.value.trim())
     params.set('sort', sortValues[filters.value.sort])
     for (const {key} of groups) if (key !== 'sort' && filters.value[key] !== '不限') params.set(key, filters.value[key])
     if (cursor) params.set('cursor', cursor)
@@ -134,7 +138,7 @@ onUnmounted(() => { window.clearInterval(clock); pending?.abort(); window.remove
       <div class="square-tools">
       <label class="search-box">
         <span class="search-icon" aria-hidden="true"></span>
-        <input v-model="query" type="search" aria-label="搜索已加载作品的标题、联文或作者" placeholder="搜索已加载作品的标题、联文或作者">
+        <input v-model="query" type="search" aria-label="搜索作品标题、联文或作者" placeholder="搜索作品标题、联文或作者">
       </label>
       <button ref="trigger" class="filter-trigger" :aria-expanded="expanded" aria-controls="square-filter"
         @click="togglePanel">筛选<span v-if="active"> · {{ active }}</span><i aria-hidden="true"></i></button>
@@ -152,8 +156,8 @@ onUnmounted(() => { window.clearInterval(clock); pending?.abort(); window.remove
     </header>
     <p v-if="error" role="alert">{{ error }} <button class="secondary-button" type="button" @click="load()">刷新</button></p>
     <p v-if="likeError" role="alert">{{ likeError }}</p>
-    <div v-if="results.length" class="art-grid">
-      <article v-for="work in results" :key="work.id" class="work-card">
+    <div v-if="items.length" class="art-grid">
+      <article v-for="work in items" :key="work.id" class="work-card">
         <button type="button" class="work-button" :aria-label="'查看《' + (work.title || '未命名对联') + '》'" @click="selected = work.id">
           <GalleryCover :work="work" />
           <span class="work-meta"><strong>{{ work.title || '未命名对联' }}</strong><small v-if="work.squareCategory">{{ work.squareCategory }}</small></span>
@@ -172,7 +176,7 @@ onUnmounted(() => { window.clearInterval(clock); pending?.abort(); window.remove
       </article>
     </div>
     <div v-else-if="!loading && !error" class="empty-state">
-      <p>{{ query ? '已加载的作品里没有匹配的对联。' : active ? '没有符合当前筛选条件的作品。' : '广场还没有公开作品。' }}</p>
+      <p>{{ query.trim() ? '没有找到匹配的对联。' : active ? '没有符合当前筛选条件的作品。' : '广场还没有公开作品。' }}</p>
     </div>
     <button v-if="next" class="secondary-button square-more" type="button" :disabled="loading" @click="load(next ?? undefined)">加载更多</button>
     <p v-if="loading" role="status">正在读取作品</p>

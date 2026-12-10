@@ -45,8 +45,9 @@ public class SquareController {
                                  @RequestParam(required = false) WorkTags.Meaning meaning,
                                  @RequestParam(required = false) WorkTags.Form form,
                                  @RequestParam(required = false) WorkTags.Animal animal,
-                                 @RequestParam(defaultValue = "LATEST") Square.Order sort) {
-        return square.list(actor(principal), cursor, limit, feed, category, meaning, form, animal, sort);
+                                 @RequestParam(defaultValue = "LATEST") Square.Order sort,
+                                 @RequestParam(defaultValue = "") String query) {
+        return square.list(actor(principal), cursor, limit, feed, category, meaning, form, animal, sort, query);
     }
 
     @GetMapping("/square/works/{workId}")

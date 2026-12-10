@@ -72,18 +72,18 @@ public class ArtworkController {
         String upper = sample == null || sample.upperLine() == null ? "春满人间千门喜" : sample.upperLine();
         String lower = sample == null || sample.lowerLine() == null ? "福临庭院万象新" : sample.lowerLine();
         if (upper.isBlank() || lower.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "请输入上下联。");
-        return image(renderer.png(upper, lower, templates.forAdmin(zodiacCode, versionId), true), null);
+        return image(renderer.png(null, upper, lower, templates.forAdmin(zodiacCode, versionId), true), null);
     }
 
     private ResponseEntity<byte[]> draft(Draft input, boolean preview) {
         var version = templates.forCurrentRender(input.templateVersionId());
-        return image(renderer.png(input.upperLine(), input.lowerLine(), version, preview), preview ? null : "couplet.png");
+        return image(renderer.png(input.title(), input.upperLine(), input.lowerLine(), version, preview), preview ? null : "couplet.png");
     }
 
     private ResponseEntity<byte[]> saved(Principal principal, long workId, boolean preview) {
         var work = works.get(accounts.activeId(principal.getName()), workId);
         var version = templates.forSavedRender(work.templateVersionId());
-        return image(renderer.png(work.upperLine(), work.lowerLine(), version, preview),
+        return image(renderer.png(work.title(), work.upperLine(), work.lowerLine(), version, preview),
                 preview ? null : "couplet-" + workId + ".png");
     }
 
@@ -93,7 +93,7 @@ public class ArtworkController {
             throw new ApiException(HttpStatus.CONFLICT, "PUBLIC_VERSION_CHANGED", "公开版本已更新，请刷新后重试。");
         }
         var version = templates.forSavedRender(work.templateVersionId());
-        byte[] content = renderer.png(work.upperLine(), work.lowerLine(), version, preview);
+        byte[] content = renderer.png(work.title(), work.upperLine(), work.lowerLine(), version, preview);
         square.requireVersion(workId, submission);
         return image(content, preview ? null : "couplet-" + workId + ".png");
     }
@@ -105,6 +105,6 @@ public class ArtworkController {
         return response.body(png);
     }
 
-    record Draft(@NotBlank String upperLine, @NotBlank String lowerLine, JsonNode templateVersionId) {}
+    record Draft(String title, @NotBlank String upperLine, @NotBlank String lowerLine, JsonNode templateVersionId) {}
     record Sample(String upperLine, String lowerLine) {}
 }
